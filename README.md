@@ -103,6 +103,8 @@ last, and no update ever writes to it. Your top-level files (`~/.bashrc`,
 
 Rare actions have no key; find them in the launcher.
 
+Claude Code knows just-os: a `just-os` skill is installed for it (a link to `/usr/share/just-os/claude/skills/just-os`, refreshed by updates).
+
 The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
 `drives`, `record`, `vpn`, `agents`, plus:
 

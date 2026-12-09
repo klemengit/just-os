@@ -45,3 +45,12 @@ home=$(getent passwd "$user" | cut -d: -f6)
     install -o "$user" -g "$(id -gn "$user")" -m 644 "$src/home/$f" "$dest"
     echo "wrote $dest"
 done
+
+# Claude Code skill: a link to the copy in /usr/share/just-os, so updates refresh it.
+# Skipped when the user already has a skill of that name.
+skills=$home/.claude/skills
+if [ ! -e "$skills/just-os" ] && [ ! -L "$skills/just-os" ]; then
+    runuser -u "$user" -- mkdir -p "$skills"
+    runuser -u "$user" -- ln -s "$share/claude/skills/just-os" "$skills/just-os"
+    echo "wrote $skills/just-os"
+fi

@@ -1,0 +1,170 @@
+---
+name: just-os
+description: >
+  Use on a just-os machine (plain Arch + Hyprland setup with the `jos` command) for anything about the
+  desktop or system: editing ANY file in ~/.config/ (hypr, waybar, foot, fuzzel, bash), Hyprland, key
+  bindings, keybindings, launcher actions, monitors and displays, wifi, audio, power and charge limit,
+  USB drives, screen recording, VPN, background, light/dark theme, lock screen and idle, snapshots, boot
+  menu, firewall (ufw), system updates, `jos` commands (update, sync, extras, wifi, display, audio,
+  power, drives, record, vpn, agents, install), extras (optional software), installing packages, and the
+  personal repo "jos-home". Not for developing just-os itself, except for the safety rules below.
+---
+
+# just-os skill
+
+just-os is a plain Arch Linux + Hyprland desktop: keyboard driven, small terminal tools (TUIs), updates
+that never touch the user's config. Its source repo is the one the user cloned it from (README.md there).
+Read freely in `/usr/share/just-os`; never write there.
+
+## Safety rules
+
+- **Never edit `/usr/share/just-os` or `/usr/local/bin` by hand.** `install/00-files.sh` of the
+  just-os repo rewrites them (updates too). If the user develops just-os, change the repo, then run
+  `sudo sh install/00-files.sh` from it. For the user's own taste, use the files in the next section.
+- Ask before `sudo`, before a reboot or log out, and before `git push` (never push without a clear yes).
+- Hyprland, waybar and the lock screen are live: a broken config can leave the user without a desktop.
+  Make small edits, reload, check for errors (see "Apply a change").
+- Do not edit the top-level stub files (`~/.bashrc`, `~/.config/hypr/hyprland.lua`, ...). They hold only
+  the line that loads the defaults.
+
+## Two layers: defaults and your file
+
+Every config is just-os defaults (in `/usr/share/just-os`, replaced by updates) plus the user's own
+file, loaded last, so it wins. No update writes the user's file.
+
+| Config | Top-level file (import only) | Where the user's own settings go |
+|---|---|---|
+| Hyprland | `~/.config/hypr/hyprland.lua` (`dofile` of the default) | `~/.config/hypr/user.lua` |
+| bash | `~/.bashrc`, `~/.bash_profile` | `~/.config/bash/user.sh` |
+| Idle (hypridle) | `~/.config/hypr/hypridle.conf` (`source` line) | below the `source` line, same file |
+| Lock screen | `~/.config/hypr/hyprlock.conf` (`source` line) | below the `source` line |
+| Terminal (foot) | `~/.config/foot/foot.ini` (`include=` line) | below the `include=` line |
+| Launcher look (fuzzel) | `~/.config/fuzzel/fuzzel.ini` (`include=` line) | below the `include=` line |
+| Bar (waybar) | `~/.config/waybar/config.jsonc` (`include`) | keys in the same file; `style.css` has an `@import`, rules go below it |
+| Launcher actions | `/usr/share/just-os/launcher/actions.tsv` | `~/.config/just-os/actions.tsv` |
+
+- Bar layout: the launcher action "Edit bar layout" (`jos-bar-edit`) copies the default module lists
+  into `~/.config/waybar/config.jsonc`, opens nvim, restarts the bar on close.
+- `jos display` writes the monitor layout to `~/.config/hypr/monitor-layout.lua` (state, never replaced).
+  Do not hand-edit it; use `jos display` (Super Ctrl D).
+- An error in `user.lua` is reported by a notification and the defaults stay active.
+- Defaults to read before overriding: `/usr/share/just-os/hypr/hyprland.lua`, `hypr/jos-binds.lua`,
+  `hypr/monitors.lua`, `hypr/hypridle.conf`, `foot/foot.ini`, `waybar/config.jsonc`, `bash/*`.
+- If a user file is a symlink into `~/.local/share/jos-home/home/...`, it belongs to jos-home (next
+  section). `readlink -f FILE` tells.
+
+## jos-home: the personal repo
+
+The user keeps their setup in a git repo of their own. `jos sync URL` the first time, then `jos sync`
+(pull, then apply). The checkout is `~/.local/share/jos-home`. `jos sync --dry-run` shows what would
+change. Applying twice changes nothing.
+
+| In the repo | Effect of `jos sync` |
+|---|---|
+| `repos` | `URL  target` clones a config repo (e.g. nvim to `~/.config/nvim`); `URL  (layer)` adds a shared repo with this same layout, applied before the personal one. `#` comments. |
+| `packages` | One package per line, pacman or AUR (AUR is built with yay). |
+| `extras` | One just-os extra per line (see Extras). |
+| `home/` | Files mirroring `~`, linked in as symlinks. Editing `~/.config/x` then edits the repo. An existing real file is moved to `NAME.jos-bak-DATE`. |
+| `setup/NN-name.sh` | Run once as the user (bash, cwd `~`), recorded in `~/.local/state/just-os/setup-done`. |
+| `update/NN-name.sh` | Run on every sync after setup; must be quick when nothing changed. |
+
+`home/` cannot replace these just-os stubs (they are skipped): `.bashrc`, `.bash_profile`,
+`.config/hypr/{hyprland.lua,hypridle.conf,hyprlock.conf}`, `.config/waybar/{config.jsonc,style.css}`,
+`.config/fuzzel/fuzzel.ini`. The user's own files (`user.lua`, `user.sh`, `foot.ini`,
+`.config/just-os/actions.tsv`, anything else) can be in `home/`.
+
+**Where a change goes.** Wanted on every machine (a key bind, a shell alias, a package, an extra, a
+launcher action) goes in jos-home. Only for this machine (a monitor quirk, a one-off test) stays a local
+edit of a file that is not a jos-home symlink. If unsure, ask in one line.
+
+**Changing jos-home:** edit in the checkout (or through the symlink), `git -C ~/.local/share/jos-home
+add` the files and commit, ask the user before `git push`, then `jos sync`. Never write secrets (SSH
+keys, tokens) into the repo. `jos sync` skips the pull when the checkout has uncommitted changes.
+
+## jos commands
+
+| Command | What | Key (Super = logo key) |
+|---|---|---|
+| `jos wifi` | Wi-Fi networks (NetworkManager) | Super Ctrl N |
+| `bluetui` | Bluetooth (not a jos command) | Super Ctrl B |
+| `jos audio` | Volume, mute, default output and input | Super Ctrl A |
+| `jos display` | Monitor layout, resolution, scale, brightness; Enter saves for this set of monitors, y keeps | Super Ctrl D |
+| `jos power` | Battery, power profile; charge limit: row 0, h / l change it | Super Ctrl P |
+| `jos drives` | USB drives: mount, unmount, eject | Super Ctrl U |
+| `jos agents` | Claude accounts usage and switching | Super Ctrl X |
+| `jos record` | Options before a screen recording (`jos-record` records) | Alt Print |
+| `jos vpn`, `jos tailscale` | VPN and Tailscale (only with those extras on) | Super Ctrl V |
+| `jos extras` | Optional software | launcher: Extras |
+| `jos update` | Arch news, pacman and AUR update, reboot and firmware check | launcher: Update system |
+| `jos sync` | Apply jos-home | none |
+| `jos install` | Installer on the live USB only | none |
+
+Popups come from `jos-popup CMD` (floating window; the same key again closes it). The charge limit is
+saved in `/etc/just-os/charge-limit` and put back at boot. `jos update --dry-run` prints the commands
+only. Most TUIs take `--demo` (fake data, changes nothing). Full key tables: `jos/README.md` of the repo.
+
+## Extras
+
+Optional software, off by default, in `/usr/share/just-os/extras/NAME/`.
+
+- `jos extras list`; `jos extras add NAME...` (adds to the `extras` file in jos-home, then `jos sync`);
+  `jos extras remove NAME... [--yes] [--dry-run]` (uninstall; keeps packages something else needs).
+  `add` and `remove` offer a `git commit` of the extras file in jos-home and never push.
+- Layout of an extra: `README` (its first line is the description shown in the list), `packages`
+  (one per line; AUR names are fine), optional `setup/NN-*.sh` (run once as the user on switch-on),
+  optional `uninstall/NN-*.sh`, optional `actions.tsv` (launcher lines shown only while it is on).
+- Records: `~/.local/state/just-os/extras` (enabled list), `~/.local/state/just-os/extras.d/NAME.pkgs`
+  (packages the extra brought in; used by remove), `~/.local/state/just-os/setup-done`.
+- Extras that open firewall ports do it in their `setup/` with `sudo ufw allow ...` (comment `jos ssh`,
+  `localsend`) and remove them in `uninstall/`. Docker published ports bypass ufw.
+
+## Key bindings and the launcher
+
+Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `mainMod` is SUPER.
+
+- Add a key in `~/.config/hypr/user.lua`:
+  `hl.bind("SUPER + F12", hl.dsp.exec_cmd("notify-send hello"))`. Other dispatchers: `hl.dsp.window.close()`,
+  `hl.dsp.focus({ direction = "left" })`, `hl.dsp.window.move({ workspace = "3" })`. See the defaults in
+  `/usr/share/just-os/hypr/hyprland.lua` for more.
+- `jos-binds.lua` (loaded by the defaults before any bind) sets each bind's description to the command
+  it runs, because `hyprctl binds` cannot say. `jos-keybindings` (Super Alt K) and the launcher read it.
+  A bind in `user.lua` gets this automatically. Pass your own `{ description = "..." }` to override.
+- Keys: Super Space launcher, Super Alt Space system menu, Super Return terminal, Super W or Q close,
+  Super 1-9 and 0 workspace (Shift moves the window), Super H/J/K/L move window to that screen,
+  Super Ctrl L lock, Super Shift S screenshot of an area, Super Alt V clipboard history,
+  Super Ctrl T light/dark, Super Ctrl Shift N nightlight, Super B Chromium (if installed),
+  Super Shift T btop scratchpad, Super Shift M exit Hyprland.
+- Launcher actions: lines `name<TAB>icon<TAB>command<TAB>category` merged in this order: default
+  `/usr/share/just-os/launcher/actions.tsv`, then enabled extras' `actions.tsv`, then
+  `~/.config/just-os/actions.tsv`. The same name replaces the earlier line. Real tabs, `#` comments.
+  `jos-actions` prints the merged list. The launcher shows the key next to an action when a Hyprland bind
+  runs exactly the same command.
+- **Rule: keys only for common actions; rare ones get a launcher entry (actions.tsv), no key.**
+
+## Useful facts
+
+| Topic | Fact |
+|---|---|
+| Background | `jos-bg` (launcher: Background; `jos-bg next`). Own pictures in `~/.local/share/backgrounds`. Choice: symlink `~/.local/state/just-os/background`. |
+| Theme | `jos-theme [light\|dark]`, no argument toggles (Super Ctrl T). Choice: symlink `~/.local/state/just-os/theme`; foot, bar, borders and GTK switch at once. |
+| Lock and idle | hypridle: lock after 5 min, screen off at 5.5 min. `jos-idle` pauses or resumes it. Lock = `loginctl lock-session` (hyprlock). Suspend: `jos-sleep` locks first, `jos-wake` redraws after resume. |
+| Snapshots | snapper takes one before and after every pacman run (last 5 pairs kept). Boot any of them from the Limine boot menu. The menu also has the LTS (long-term support) kernel. |
+| Firewall | ufw, incoming blocked. `sudo ufw status numbered` to look. Open ports only for a reason, ask first. |
+| Updates | `jos update` (read the news it shows first). Reboot when it says so. |
+| Links | `BROWSER=jos-open` opens links detached from the terminal. |
+| Night light | `jos-nightlight` (hyprsunset, 4000 K). |
+| Install logs | `/var/log/jos-install.log` (the installer's full output). Others: `journalctl -b`, `journalctl --user -b`. |
+| State | `~/.local/state/just-os/` holds choices and records; safe to read, do not edit by hand. |
+
+## Apply a change
+
+| Changed | Do |
+|---|---|
+| `user.lua` or other Hyprland file | `hyprctl reload`, then `hyprctl configerrors` (must be empty); also watch for the "error in your Hyprland config" notification |
+| Bar config or style | `pkill -x waybar; setsid waybar >/dev/null 2>&1 &` |
+| foot | New terminals only |
+| bash | `source ~/.bashrc` or a new shell |
+| Idle or lock | Restart hypridle (`pkill -x hypridle; setsid hypridle >/dev/null 2>&1 &`); lock settings apply at the next lock |
+| jos-home | Commit, ask before push, `jos sync` |
+
+If Hyprland reports an error after your edit, undo the edit first, then investigate.
