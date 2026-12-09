@@ -56,6 +56,9 @@ func Run(args []string, t0 time.Time) int {
 			return 1
 		}
 		be = &Sys{Repo: r}
+		if dry {
+			be = dryRun{be, &fakePrefetch{}}
+		}
 	}
 	m := New(be, dry, t0)
 	if err := m.Load(); err != nil {

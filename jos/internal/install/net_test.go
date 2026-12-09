@@ -51,7 +51,7 @@ func drive(m *Model, cmd tea.Cmd) {
 		return
 	}
 	switch msg := cmd().(type) {
-	case nil, tickMsg:
+	case nil, tickMsg, pfMsg:
 	case tea.BatchMsg:
 		for _, c := range msg {
 			drive(m, c)

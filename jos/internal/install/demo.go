@@ -9,12 +9,15 @@ import (
 )
 
 // Demo is a fake backend: it touches nothing.
-type Demo struct{ net *demoNet }
+type Demo struct {
+	net *demoNet
+	*fakePrefetch
+}
 
 // NewDemo returns the fake backend. It starts offline with a few Wi-Fi
 // networks (password: demodemo); JOS_DEMO_ONLINE=1 starts it online.
 func NewDemo() Demo {
-	return Demo{&demoNet{online: os.Getenv("JOS_DEMO_ONLINE") != ""}}
+	return Demo{&demoNet{online: os.Getenv("JOS_DEMO_ONLINE") != ""}, &fakePrefetch{}}
 }
 
 type demoNet struct {

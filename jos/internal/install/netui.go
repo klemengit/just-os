@@ -78,7 +78,7 @@ func (m *Model) netUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case onlineMsg:
 		if msg.err == nil {
-			return m, m.netDone()
+			return m, tea.Batch(m.netDone(), m.startPrefetch())
 		}
 		if m.np == npVerify {
 			m.np = npList

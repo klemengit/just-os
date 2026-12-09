@@ -116,6 +116,11 @@ type Backend interface {
 	WifiScan() (WifiState, error)
 	// WifiConnect blocks until connected; ErrWrongPass when the password is refused.
 	WifiConnect(n WifiNet, password string) error
+
+	// Prefetch starts the package download (install/jos-prefetch) in the
+	// background; again while it runs or after it finished, it does nothing.
+	Prefetch()
+	PrefetchStatus() Prefetch
 }
 
 // ---- lsblk ----

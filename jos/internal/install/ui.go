@@ -47,6 +47,7 @@ type (
 	lineMsg string
 	doneMsg int
 	tickMsg time.Time
+	pfMsg   Prefetch
 )
 
 // Model is the Bubble Tea model of the installer.
@@ -104,6 +105,10 @@ type Model struct {
 	code    int
 	killAsk bool
 	status  string
+
+	// the package download during the questions
+	pf        Prefetch
+	pfPolling bool
 }
 
 // New builds the model. Call Load before showing it.
@@ -283,6 +288,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.waitCmd()
 	case doneMsg:
 		m.done, m.code = true, int(msg)
+	case pfMsg:
+		m.pf = Prefetch(msg)
+		if m.pf.State == "" || m.pf.State == "running" {
+			return m, m.pollPrefetch()
+		}
+		m.pfPolling = false
 	case tickMsg:
 		if m.step == stRun && !m.done || m.netBusy() {
 			m.spin++
@@ -290,6 +301,23 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// startPrefetch starts the package download once the network is up (again
+// after coming back to the network screen: it does nothing while it runs or
+// when it is done) and polls its state every second.
+func (m *Model) startPrefetch() tea.Cmd {
+	m.be.Prefetch()
+	if m.pfPolling {
+		return nil
+	}
+	m.pfPolling = true
+	return m.pollPrefetch()
+}
+
+func (m *Model) pollPrefetch() tea.Cmd {
+	be := m.be
+	return tea.Tick(prefetchEvery, func(time.Time) tea.Msg { return pfMsg(be.PrefetchStatus()) })
 }
 
 func tick() tea.Cmd {
@@ -824,7 +852,7 @@ func (m *Model) statusLine() string {
 	case m.status != "":
 		return red(m.status)
 	}
-	return ""
+	return muted(m.pf.Line())
 }
 
 // window returns the first and last+1 index of the part of n rows that shows cur in room rows.
