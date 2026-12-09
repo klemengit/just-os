@@ -78,3 +78,31 @@ func TestPrefetchStartsWhenOnline(t *testing.T) {
 		t.Fatal("no download line in the footer")
 	}
 }
+
+func TestDur(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		400 * time.Millisecond: "0s", 42 * time.Second: "42s",
+		4*time.Minute + 12*time.Second: "4m 12s", 63 * time.Minute: "1h 03m",
+	} {
+		if got := Dur(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
+	}
+}
+
+// Finished phases show their time, and the end screen the total.
+func TestRunTimes(t *testing.T) {
+	m := New(NewDemo(), false, time.Now())
+	m.step = stRun
+	t0 := time.Now().Add(-5 * time.Minute)
+	m.runAt = t0
+	m.phases = []string{"Partitioning", "Installing packages"}
+	m.phaseAt = []time.Time{t0, t0.Add(12 * time.Second)}
+	m.done, m.doneAt = true, t0.Add(4*time.Minute+30*time.Second)
+	out := m.Render(80, 22)
+	for _, want := range []string{"12s", "4m 18s", "Installed in 4m 30s"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+}

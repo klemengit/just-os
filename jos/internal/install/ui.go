@@ -99,6 +99,9 @@ type Model struct {
 	// step 7
 	job     *Job
 	phases  []string
+	phaseAt []time.Time // when each phase started
+	runAt   time.Time   // when the install was confirmed
+	doneAt  time.Time
 	details []string
 	spin    int
 	done    bool
@@ -279,6 +282,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case strings.HasPrefix(l, "==> "):
 			m.phases = append(m.phases, strings.TrimPrefix(l, "==> "))
+			m.phaseAt = append(m.phaseAt, time.Now())
 		case strings.TrimSpace(l) != "":
 			m.details = append(m.details, l)
 			if len(m.details) > 200 {
@@ -287,7 +291,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.waitCmd()
 	case doneMsg:
-		m.done, m.code = true, int(msg)
+		m.done, m.code, m.doneAt = true, int(msg), time.Now()
 	case pfMsg:
 		m.pf = Prefetch(msg)
 		if m.pf.State == "" || m.pf.State == "running" {
@@ -751,7 +755,7 @@ func (m *Model) start() (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	job, err := m.be.Start(env)
-	m.step = stRun
+	m.step, m.runAt = stRun, time.Now()
 	if err != nil {
 		m.done, m.code = true, 1
 		m.details = []string{err.Error()}
@@ -1154,12 +1158,41 @@ func (m *Model) viewSummary(iw, room int) ([]string, string) {
 	return out, style.Help("type", "confirm", style.Enter, "start", "esc", "back", "ctrl+c", "quit")
 }
 
+// Dur formats a duration for the progress view: 42s, 4m 12s, 1h 03m.
+func Dur(d time.Duration) string {
+	s := int(d.Round(time.Second).Seconds())
+	switch {
+	case s >= 3600:
+		return fmt.Sprintf("%dh %02dm", s/3600, s/60%60)
+	case s >= 60:
+		return fmt.Sprintf("%dm %02ds", s/60, s%60)
+	}
+	return fmt.Sprintf("%ds", s)
+}
+
+// phaseDur is how long phase i took, or has run so far.
+func (m *Model) phaseDur(i int) time.Duration {
+	end := time.Now()
+	switch {
+	case i+1 < len(m.phaseAt):
+		end = m.phaseAt[i+1]
+	case m.done:
+		end = m.doneAt
+	}
+	return end.Sub(m.phaseAt[i])
+}
+
 func (m *Model) viewRun(iw, room int) ([]string, string) {
 	var out []string
 	if m.done && m.code == 0 {
-		out = append(out, green("Installed. Remove the USB stick and press r to reboot (q to quit)"), "")
+		out = append(out, green("Installed in "+Dur(m.doneAt.Sub(m.runAt))+". Remove the USB stick and press r to reboot."), "")
 	} else if m.done {
-		out = append(out, red("The install failed."), "")
+		out = append(out, red("The install failed after "+Dur(m.doneAt.Sub(m.runAt))+"."), "")
+	}
+	// a phase line with its time at the right edge
+	timed := func(i int, s string) string {
+		d := Dur(m.phaseDur(i))
+		return style.Fit(s, iw-2-len(d)-1) + " " + muted(d)
 	}
 	// the phases, newest last; keep the details and the footer in view
 	nd := 3
@@ -1172,11 +1205,11 @@ func (m *Model) viewRun(iw, room int) ([]string, string) {
 	for i := a; i < len(m.phases); i++ {
 		switch {
 		case i == len(m.phases)-1 && !m.done:
-			out = append(out, style.Text(style.Spinner(m.spin), style.Blue, nil, false)+" "+fg(m.phases[i]))
+			out = append(out, timed(i, style.Text(style.Spinner(m.spin), style.Blue, nil, false)+" "+fg(m.phases[i])))
 		case i == len(m.phases)-1 && m.code != 0:
-			out = append(out, red(style.Cross+" "+m.phases[i]))
+			out = append(out, timed(i, red(style.Cross+" "+m.phases[i])))
 		default:
-			out = append(out, green(style.Check)+" "+fg(m.phases[i]))
+			out = append(out, timed(i, green(style.Check)+" "+fg(m.phases[i])))
 		}
 	}
 	if len(m.phases) == 0 && !m.done {
