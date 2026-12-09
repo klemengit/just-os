@@ -41,3 +41,26 @@ dist_file() {
     (cd "$_d" && echo "$_line" | sha256sum -c --status) || return 1
     printf '%s/%s\n' "$_d" "${_line#*  }"
 }
+
+# install_packages REPO: the official packages jos-install installs with
+# pacstrap, one per line: the base system, CPU microcode, Intel video
+# decoding (also used for screen recording) and REPO/config/packages.
+install_packages() {
+    printf '%s\n' base base-devel linux linux-firmware btrfs-progs dosfstools limine efibootmgr \
+        networkmanager openssh sudo man-db inetutils snapper snap-pac
+    grep -q GenuineIntel /proc/cpuinfo && echo intel-ucode
+    grep -q AuthenticAMD /proc/cpuinfo && echo amd-ucode
+    for _d in /sys/bus/pci/devices/*; do
+        case $(cat "$_d/class" 2>/dev/null) in
+        0x03*) if [ "$(cat "$_d/vendor")" = 0x8086 ]; then echo intel-media-driver; break; fi ;;
+        esac
+    done
+    grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$1/config/packages"
+}
+
+# step_packages REPO: the packages the numbered steps install by name
+# (lines that start with "pacman -S --needed --noconfirm" and name them).
+step_packages() {
+    sed -n 's/^[[:space:]]*pacman -S --needed --noconfirm \(--asdeps \)\{0,1\}\([^$|;&]*\)$/\2/p' \
+        "$1"/install/[0-9]*.sh | tr ' ' '\n' | grep -v '^$'
+}

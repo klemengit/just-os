@@ -1,0 +1,61 @@
+#!/bin/bash
+# jos-prefetch: download the packages jos-install needs while the questions are
+# answered. Run as root on the live USB once it is online; the wizard (jos
+# install) starts it by itself. It only downloads, into the live system's
+# package cache (/var/cache/pacman/pkg, which is in RAM); jos-install waits for
+# it and moves the packages to the new system, so nothing is downloaded twice.
+# The package lists are synced into a database of its own with no installed
+# packages, so every dependency is downloaded, as pacstrap needs them.
+#
+# Skipped with less than 6 GiB of free RAM or too little room in the live
+# system's writable layer (cow_spacesize); then jos-install downloads as
+# before, and also after a failed download. Running it again while it runs,
+# or after it finished, does nothing.
+# State in /run/jos-prefetch: state (running, done, failed or skipped), total
+# (bytes to download), pid, lock (held while it runs). Log: /tmp/jos-prefetch.log.
+set -u
+src=$(cd "$(dirname "$0")/.." && pwd)
+dir=/run/jos-prefetch
+cache=/var/cache/pacman/pkg
+min_mem=$((6 << 30))
+
+[ "$(id -u)" = 0 ] || { echo "jos-prefetch: run as root" >&2; exit 1; }
+mkdir -p "$dir"
+exec 9>>"$dir/lock"
+flock -n 9 || exit 0
+[ "$(cat "$dir/state" 2>/dev/null)" = done ] && exit 0
+exec >>/tmp/jos-prefetch.log 2>&1
+echo $$ > "$dir/pid"
+rm -f "$dir/total"
+echo running > "$dir/state"
+end() { # STATE MESSAGE
+    printf 'jos-prefetch: %s\n' "$2"
+    echo "$1" > "$dir/state"
+    exit 0
+}
+mib() { echo $(($1 >> 20)); }
+
+mem=$(awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo)
+[ "${mem:-0}" -ge "$min_mem" ] || end skipped "only $(mib "${mem:-0}") MiB RAM free, needs 6144"
+
+# the keyring and the mirrors jos-install uses (both steps are safe to repeat)
+systemctl start pacman-init.service 2>/dev/null
+systemctl stop reflector.service 2>/dev/null
+sh "$src/install/05-mirrors.sh" || end failed "could not set the mirrors"
+
+. "$src/install/lib.sh"
+mapfile -t pkgs < <({ install_packages "$src"; step_packages "$src"; } | sort -u)
+db=$dir/db
+rm -rf "$db"
+mkdir -p "$db"
+pacman -Sy --dbpath "$db" --noprogressbar || end failed "could not download the package lists"
+total=$(pacman -Sp --dbpath "$db" --noconfirm --print-format '%s' "${pkgs[@]}" | awk '{s += $1} END {print s + 0}')
+[ "${total:-0}" -gt 0 ] || end failed "could not work out the packages"
+free=$(df --output=avail -B1 "$cache" | tail -n 1)
+[ "$free" -gt $((total + (512 << 20))) ] ||
+    end skipped "$(mib "$total") MiB to download, only $(mib "$free") MiB free in the live system"
+echo "$total" > "$dir/total"
+echo "jos-prefetch: downloading ${#pkgs[@]} packages and their dependencies, $(mib "$total") MiB"
+pacman -Sw --dbpath "$db" --cachedir "$cache" --noconfirm --noprogressbar "${pkgs[@]}" ||
+    end failed "the download failed; jos-install downloads the packages itself"
+end done "downloaded $(mib "$total") MiB"

@@ -41,7 +41,11 @@ with cfdisk first; or, on a partition that holds just-os, reinstall and keep
 /home), computer and user name, the password (also the disk password unless
 you choose another), time zone and keyboard layout, an optional jos-home URL.
 It starts only after the disk or partition name is typed back, then runs
-jos-install and shows its progress.
+jos-install and shows its progress. Once the network is up, jos-prefetch
+downloads the packages in the background while the questions are answered
+(only with 6 GiB of free RAM: they are kept in RAM until the install moves
+them to the new system); the footer shows how far it is, and jos-install
+waits for it before pacstrap. When it fails, jos-install downloads as before.
 
 A whole disk gets a 2 GiB boot partition and an encrypted btrfs (@, @home,
 @log, @pkg, @snapshots). In one partition, the disk's EFI partition is reused

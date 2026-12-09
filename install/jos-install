@@ -35,6 +35,7 @@ esac
 [ "$(id -u)" = 0 ] || die "run as root"
 [ -d /sys/firmware/efi/efivars ] || die "not booted in UEFI mode (Limine is installed as a UEFI loader)"
 [ -f "$src/config/packages" ] || die "run it from the just-os repo (install/jos-install)"
+. "$src/install/lib.sh"
 
 # ---- questions ------------------------------------------------------------
 
@@ -231,18 +232,30 @@ fi
 [ "$mode" = disk ] || [ ! -e /mnt/boot/vmlinuz-linux ] ||
     die "$esp already holds another Arch install's kernels (vmlinuz-linux); they would be overwritten"
 
-say "Installing packages (pacstrap, the longest part)"
-pkgs=(base base-devel linux linux-firmware btrfs-progs dosfstools limine efibootmgr
-    networkmanager openssh sudo man-db inetutils snapper snap-pac)
-grep -q GenuineIntel /proc/cpuinfo && pkgs+=(intel-ucode)
-grep -q AuthenticAMD /proc/cpuinfo && pkgs+=(amd-ucode)
-for d in /sys/bus/pci/devices/*; do # Intel graphics: video decoding (and screen recording)
-    if [[ $(cat "$d/class") == 0x03* && $(cat "$d/vendor") == 0x8086 ]]; then
-        pkgs+=(intel-media-driver)
-        break
+# Packages downloaded while the questions were answered (jos-prefetch): wait
+# for that download, then move them into the new system's cache (@pkg), where
+# pacstrap and the steps find them. After a failed or skipped download,
+# pacstrap downloads everything as before.
+pf=/run/jos-prefetch
+if [ -f "$pf/lock" ]; then
+    exec 9>>"$pf/lock"
+    if ! flock -n 9; then
+        say "Waiting for the package download (started during the questions)"
+        until flock -n 9; do
+            got=$( { du -sb /var/cache/pacman/pkg 2>/dev/null || true; } | cut -f1)
+            total=$(cat "$pf/total" 2>/dev/null || true)
+            [ -z "$total" ] || printf 'Downloaded %s of %s MB\n' $((${got:-0} < total ? ${got:-0} / 1000000 : total / 1000000)) $((total / 1000000)) >&3
+            sleep 2
+        done
     fi
-done
-mapfile -t -O "${#pkgs[@]}" pkgs < <(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$src/config/packages")
+    cat /tmp/jos-prefetch.log 2>/dev/null || true
+    if [ "$(cat "$pf/state" 2>/dev/null || true)" = done ]; then
+        say "Moving the downloaded packages to the new system"
+        find /var/cache/pacman/pkg -maxdepth 1 -type f -name '*.pkg.tar.*' -exec mv -t /mnt/var/cache/pacman/pkg {} +
+    fi
+fi
+say "Installing packages (pacstrap, the longest part)"
+mapfile -t pkgs < <(install_packages "$src")
 pacstrap -K /mnt "${pkgs[@]}"
 genfstab -U /mnt >> /mnt/etc/fstab
 
@@ -333,7 +346,6 @@ timeout: 3
 EOF
 
 # before the steps: 25-snapper.sh turns on snapshots of every pacman run
-. "$src/install/lib.sh"
 if jos_bin=$(dist_file jos); then
     say "Installing jos (ready-made, from dist/)"
     install -m 755 "$jos_bin" /mnt/usr/local/bin/jos
