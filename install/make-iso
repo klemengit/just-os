@@ -64,7 +64,7 @@ ln -sf /root/just-os/dist/jos "$air/usr/local/bin/jos"
 
 # boot menu: our name, a short wait. cow_spacesize: the live system's
 # writable layer (in RAM, archiso's default 256M) holds the packages the
-# wizard downloads during the questions (install/jos-prefetch, about 1.5 GB);
+# wizard downloads during the questions (install/jos-prefetch, about 1.8 GB);
 # it is a limit, the RAM is only used when written.
 sed -i 's/Arch Linux install medium/just-os install/' "$profile"/efiboot/loader/entries/*.conf
 sed -i 's/^options .*archisobasedir.*/& cow_spacesize=4G/' "$profile"/efiboot/loader/entries/*.conf

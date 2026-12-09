@@ -283,6 +283,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case strings.HasPrefix(l, "==> "):
 			m.phases = append(m.phases, strings.TrimPrefix(l, "==> "))
 			m.phaseAt = append(m.phaseAt, time.Now())
+			m.details = nil // the details belong to the step before
 		case strings.TrimSpace(l) != "":
 			m.details = append(m.details, l)
 			if len(m.details) > 200 {
@@ -815,7 +816,14 @@ func (m *Model) render(termW, termH int) string {
 	room := bh - 6
 	right := fmt.Sprintf("%d/%d", m.step+1, nCounted)
 	if m.step == stRun {
-		right = "installing"
+		switch {
+		case !m.done:
+			right = "installing"
+		case m.code == 0:
+			right = "done"
+		default:
+			right = "failed"
+		}
 	}
 	var content []string
 	var help string
