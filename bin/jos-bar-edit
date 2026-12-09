@@ -1,0 +1,38 @@
+#!/bin/sh
+# jos-bar-edit: edit your bar layout in nvim. The first time it copies the
+# default module lists into ~/.config/waybar/config.jsonc so you can reorder
+# them; when the editor closes, the bar restarts with your file.
+f=$HOME/.config/waybar/config.jsonc
+d=/usr/share/just-os/waybar/config.jsonc
+
+if [ "$1" != --edit ]; then
+    exec jos-popup jos-bar-edit --edit
+fi
+
+if [ ! -f "$f" ]; then
+    mkdir -p "${f%/*}"
+    printf '{\n  "include": ["%s"]\n}\n' "$d" > "$f"
+fi
+if ! grep -q '"modules-right"' "$f"; then
+    # Insert the lists above the include line; each ends with a comma.
+    tmp=$(mktemp)
+    awk -v d="$d" '
+        /"include"/ && !done {
+            print "  // Bar layout: reorder or remove modules; this replaces the default lists."
+            print "  // Keep the clock centred: for each icon left of the clock, add one \"custom/pad\" right of it."
+            while ((getline l < d) > 0) if (l ~ /^[ \t]*"modules-(left|center|right)"/) print l
+            done = 1
+        }
+        { print }' "$f" > "$tmp" && cat "$tmp" > "$f"
+    rm -f "$tmp"
+fi
+
+${EDITOR:-nvim} "$f"
+
+pkill -x waybar
+sleep 0.3
+setsid -f waybar >/dev/null 2>&1 </dev/null
+sleep 1
+if ! pgrep -x waybar >/dev/null; then
+    notify-send -u critical "Bar did not start" "Check $f (a missing comma?) and run jos-bar-edit again."
+fi

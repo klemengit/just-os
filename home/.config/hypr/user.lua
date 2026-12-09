@@ -1,0 +1,3 @@
+-- Your Hyprland settings. Loaded last by the just-os defaults, so they win;
+-- updates never write this file. An error here is reported and the defaults stay active.
+-- Example: hl.bind("SUPER + F12", hl.dsp.exec_cmd("notify-send hello"))

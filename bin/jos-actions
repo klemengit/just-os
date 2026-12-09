@@ -1,0 +1,19 @@
+#!/bin/sh
+# jos-actions: print the merged action list, one per line:
+#   name <TAB> icon <TAB> command <TAB> category
+# System file first, then the enabled extras' files, then the user file; the
+# same name replaces the earlier line.
+sys=/usr/share/just-os/launcher/actions.tsv
+ext=
+for n in $(cat "$HOME/.local/state/just-os/extras" 2>/dev/null); do
+    f=/usr/share/just-os/extras/$n/actions.tsv
+    [ -r "$f" ] && ext="$ext $f"
+done
+usr=${XDG_CONFIG_HOME:-$HOME/.config}/just-os/actions.tsv
+[ -r "$usr" ] || usr=
+exec awk -F'\t' '
+    /^[ \t]*#/ || NF < 3 { next }
+    !($1 in row) { order[++n] = $1 }
+    { row[$1] = $0 }
+    END { for (i = 1; i <= n; i++) print row[order[i]] }
+' "$sys" $ext $usr

@@ -1,0 +1,3 @@
+SSH server: let other machines log in to this one.
+
+Starts sshd, forbids root login and keeps Arch's other defaults (password login stays on, so you can copy a key with ssh-copy-id; turn it off in /etc/ssh/sshd_config.d/ if you only use keys). The firewall allows port 22 only from private address ranges (192.168/16, 10/8, 172.16/12), not a fixed subnet, so it keeps working on other networks, and from Tailscale (tailscale0). Uninstall stops sshd and removes these rules; the ssh client stays.

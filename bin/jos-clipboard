@@ -1,0 +1,5 @@
+#!/bin/sh
+# jos-clipboard: pick an entry from the clipboard history (cliphist) and copy it again.
+# Hyprland stores every copy: wl-paste --watch cliphist store (see hyprland.lua).
+sel=$(cliphist list | fuzzel --dmenu --prompt 'Clipboard  ' --width 60) || exit 0
+[ -n "$sel" ] && printf '%s\n' "$sel" | cliphist decode | wl-copy

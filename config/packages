@@ -1,0 +1,82 @@
+# just-os packages from the official repos (one per line; # starts a comment).
+# Install: sudo pacman -S --needed - < /usr/share/just-os/packages
+# Desktop: Hyprland, its portal, lock, idle, bar, launcher, notifications, wallpaper
+hyprland
+xdg-desktop-portal-hyprland
+hyprlock
+hypridle
+hyprsunset
+waybar
+fuzzel
+mako
+libnotify
+swaybg
+polkit
+noto-fonts
+# Sound (PipeWire)
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+# Keys for brightness and media; screenshots and screen recording
+brightnessctl
+playerctl
+grim
+slurp
+gpu-screen-recorder
+# Power profiles (jos power), Bluetooth (bar click opens bluetui)
+power-profiles-daemon
+bluez
+bluez-utils
+bluetui
+# Firewall (install/90-firewall.sh)
+ufw
+# Terminal and shell
+foot
+ttf-jetbrains-mono-nerd
+eza
+zoxide
+fzf
+starship
+bat
+bash-completion
+# Backgrounds: WebP in swaybg, thumbnails in jos-bg
+webp-pixbuf-loader
+libvips
+# Displays: brightness of external monitors (DDC/CI) in jos display
+ddcutil
+# Dark/light scheme reaches browsers and GTK apps through the portal
+xdg-desktop-portal-gtk
+# Memory: compressed swap in RAM (install/30-zram.sh); systemd-oomd ships with systemd
+zram-generator
+# Password window for admin actions in apps (polkit agent)
+hyprpolkitagent
+# Keyring: app and browser secrets (install/40-keyring.sh)
+gnome-keyring
+libsecret
+# Maintenance: paccache and its timer (install/50-maintenance.sh)
+pacman-contrib
+# Firmware updates (shown by jos update) and drives (udisks2)
+fwupd
+udisks2
+# USB drives: automount with a notification; jos drives
+udiskie
+# Clipboard history (jos-clipboard)
+cliphist
+wl-clipboard
+# Printing: CUPS, network printer discovery over mDNS (install/60-printing.sh)
+cups
+avahi
+nss-mdns
+# Tools: version control (git, GitHub CLI, large files), editor, search, JSON, git TUI, monitor
+git
+github-cli
+git-lfs
+neovim
+ripgrep
+jq
+lazygit
+btop
+# Apps: web browser (Super+B), coding agent (Claude Code is in packages-aur)
+chromium
+opencode

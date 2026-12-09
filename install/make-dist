@@ -1,0 +1,56 @@
+#!/bin/sh
+# Make the ready-made files that jos-install uses instead of building on the new
+# machine. Run on a dev machine (Arch, Go, git, base-devel) before copying the
+# repo to the USB stick:  sh install/make-dist [--force]
+#   dist/jos                        the jos binary (static, linux/amd64)
+#   dist/limine-snapper-sync-*.pkg.tar.zst   the AUR package, built with makepkg
+#   dist/MANIFEST                   sha256, file, name, version (one line each)
+# dist/ is not in git. The package is only rebuilt when the AUR has a newer
+# version than the one in dist/ (or with --force): the build needs gradle, a
+# GraalVM download and about 9 GB RAM, so it runs capped (JOS_BUILD_MEM, default
+# 10G, and 300% CPU) and nice. makepkg -s asks for the sudo password to install
+# gradle, which is removed again afterwards.
+set -eu
+src=$(cd "$(dirname "$0")/.." && pwd)
+dist=$src/dist
+force=
+[ "${1:-}" = --force ] && force=1
+mkdir -p "$dist"
+
+# ---- jos ---------------------------------------------------------------------
+echo "==> jos"
+(cd "$src/jos" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -trimpath -ldflags="-s -w" -o "$dist/jos" .)
+jos_version=$(git -C "$src" describe --always --dirty 2>/dev/null || echo unknown)
+
+# ---- limine-snapper-sync ------------------------------------------------------
+echo "==> limine-snapper-sync"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git clone -q https://aur.archlinux.org/limine-snapper-sync.git "$tmp/lss"
+ver=$(sed -n 's/^[[:space:]]*pkgver = //p' "$tmp/lss/.SRCINFO")-$(sed -n 's/^[[:space:]]*pkgrel = //p' "$tmp/lss/.SRCINFO")
+pkg=$(ls "$dist"/limine-snapper-sync-"$ver"-x86_64.pkg.tar.zst 2>/dev/null || true)
+if [ -n "$pkg" ] && [ -z "$force" ]; then
+    echo "already built: ${pkg##*/} (--force to build again)"
+else
+    makedeps=$(sed -n 's/^[[:space:]]*makedepends = \([^<>=]*\).*/\1/p' "$tmp/lss/.SRCINFO")
+    missing=$(pacman -T $makedeps || true) # build-only packages that are not installed yet
+    run=
+    command -v systemd-run >/dev/null && run="systemd-run --user --scope -p MemoryMax=${JOS_BUILD_MEM:-10G} -p CPUQuota=300%"
+    (cd "$tmp/lss" && $run nice -n 10 makepkg -sf --noconfirm)
+    rm -f "$dist"/limine-snapper-sync-*.pkg.tar.zst
+    cp "$tmp"/lss/limine-snapper-sync-"$ver"-x86_64.pkg.tar.zst "$dist/"
+    # remove what makepkg -s installed only for the build
+    [ -z "$missing" ] || sudo pacman -Rns --noconfirm $missing
+    pkg=$(ls "$dist"/limine-snapper-sync-"$ver"-x86_64.pkg.tar.zst)
+fi
+
+# ---- manifest ----------------------------------------------------------------
+(
+    cd "$dist"
+    printf '%s  %s  %s  %s\n' "$(sha256sum jos | cut -d' ' -f1)" jos jos "$jos_version"
+    p=${pkg##*/}
+    printf '%s  %s  %s  %s\n' "$(sha256sum "$p" | cut -d' ' -f1)" "$p" limine-snapper-sync "$ver"
+) > "$dist/MANIFEST"
+echo "==> dist/ is ready:"
+cat "$dist/MANIFEST"

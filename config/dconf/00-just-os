@@ -1,0 +1,5 @@
+# just-os desktop defaults (system dconf database "local").
+# Your own `gsettings set ...` wins over these and is never touched by updates.
+[org/gnome/desktop/interface]
+color-scheme='prefer-dark'
+gtk-theme='Adwaita-dark'

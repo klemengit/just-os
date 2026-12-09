@@ -1,0 +1,64 @@
+#!/bin/sh
+# jos-bg: pick the desktop background (Super+Ctrl+Space).
+#   jos-bg         selector with thumbnails (fuzzel), Esc = no change
+#   jos-bg next    switch to the next background
+# Lists /usr/share/just-os/backgrounds, then ~/.local/share/backgrounds (yours).
+# The choice is the symlink ~/.local/state/just-os/background, which Hyprland
+# start reads. Thumbnails are cached in ~/.cache/just-os/bg-thumbs/.
+
+link=${XDG_STATE_HOME:-$HOME/.local/state}/just-os/background
+thumbs=${XDG_CACHE_HOME:-$HOME/.cache}/just-os/bg-thumbs
+dirs="/usr/share/just-os/backgrounds ${XDG_DATA_HOME:-$HOME/.local/share}/backgrounds"
+
+# All image paths, one per line.
+list() {
+    for d in $dirs; do
+        for f in "$d"/*.jpg "$d"/*.jpeg "$d"/*.png "$d"/*.webp; do [ -f "$f" ] && echo "$f"; done
+    done
+}
+
+# thumb FILE: print the thumbnail path for FILE.
+thumb() { echo "$thumbs/$(printf '%s' "$1" | cksum | cut -d' ' -f1).png"; }
+
+# set_bg FILE: record the choice, start a new swaybg, then stop the old ones.
+set_bg() {
+    mkdir -p "${link%/*}"
+    ln -sfn "$1" "$link"
+    old=$(pgrep -x swaybg)
+    setsid swaybg -m fill -i "$link" >/dev/null 2>&1 &
+    sleep 0.4
+    [ -n "$old" ] && kill $old 2>/dev/null
+    return 0
+}
+
+files=$(list)
+[ -n "$files" ] || { echo "jos-bg: no backgrounds found" >&2; exit 1; }
+cur=$(readlink "$link")
+
+case $1 in
+next)
+    new=$(printf '%s\n' "$files" | awk -v c="$cur" 'f { print; exit } $0 == c { f = 1 }')
+    [ -n "$new" ] || new=$(printf '%s\n' "$files" | head -n 1)
+    set_bg "$new" ;;
+'')
+    mkdir -p "$thumbs"
+    # Start missing thumbnails in parallel, wait, then write the fuzzel lines
+    # (name NUL "icon" US path).
+    IFS='
+'
+    for f in $files; do
+        t=$(thumb "$f")
+        { [ ! -f "$t" ] || [ "$f" -nt "$t" ]; } && vipsthumbnail "$f" -s 256 -o "$t" 2>/dev/null &
+    done
+    unset IFS
+    wait
+    i=$(printf '%s\n' "$files" | while IFS= read -r f; do
+            n=${f##*/}; n=${n%.*}
+            [ "$f" = "$cur" ] && mark='● ' || mark='  '
+            printf '%s\0icon\037%s\n' "$mark$n" "$(thumb "$f")"
+        done | fuzzel --dmenu --index --prompt '󰸉  ' --lines 8 --width 40) || exit 0
+    [ -n "$i" ] || exit 0
+    set_bg "$(printf '%s\n' "$files" | sed -n "$((i + 1))p")" ;;
+*)
+    echo "usage: jos-bg [next]" >&2; exit 2 ;;
+esac

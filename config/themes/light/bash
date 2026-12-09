@@ -1,0 +1,2 @@
+# Tokyo Night Day for fzf (it has no automatic light mode). Sourced by new shells.
+export FZF_DEFAULT_OPTS="--color=light,fg:#3760bf,bg+:#b7c1e3,fg+:#3760bf,hl:#188092,hl+:#188092,prompt:#2e7de9,pointer:#d20065,marker:#d20065,info:#68709a,spinner:#d20065,header:#b15c00 ${FZF_DEFAULT_OPTS-}"

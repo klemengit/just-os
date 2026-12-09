@@ -1,0 +1,1 @@
+restic: encrypted, deduplicated backups to a folder, SFTP or cloud storage. Needs a repository you set up with restic init.

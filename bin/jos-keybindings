@@ -1,0 +1,117 @@
+#!/bin/sh
+# jos-keybindings: searchable, read-only list of every Hyprland bind, "keys  description".
+# Enter only closes the list. Description = the name of the action that runs the
+# same command, else a readable form of the command or dispatcher.
+# jos-keybindings --raw prints "rank <TAB> keys <TAB> description" (used by jos-launch).
+#
+# Hyprland 0.57 does not tell what a Lua bind runs (hyprctl shows a number), so
+# /usr/share/just-os/hypr/jos-binds.lua records the command as each bind's description.
+
+# Binds made with "code:N" have no key name in hyprctl; name them from the
+# keyboard layout Hyprland uses (the key's first symbol).
+keycodes() {
+    kb=$(hyprctl devices -j 2>/dev/null | jq -r '[.keyboards[] | select(.main)][0] | "\(.layout // "")\t\(.variant // "")"')
+    layout=$(printf '%s' "$kb" | cut -f1 | cut -d, -f1)
+    variant=$(printf '%s' "$kb" | cut -f2 | cut -d, -f1)
+    xkbcli compile-keymap --layout "${layout:-us}" ${variant:+--variant "$variant"} 2>/dev/null | awk '
+        /^[ \t]*<[A-Z0-9]+>[ \t]*= [0-9]+;/ { gsub(/[<>;]/, ""); code[$1] = $3 }
+        /^[ \t]*key <[A-Z0-9]+>/ && /\[/ {
+            k = $2; gsub(/[<>]/, "", k)
+            s = $0; sub(/^[^[]*\[[ \t]*/, "", s); sub(/[ ,\]].*/, "", s)
+            if (k in code) sym[code[k]] = s }
+        END { printf "{"; n = 0; for (c in sym) { printf "%s\"%s\":\"%s\"", (n++ ? "," : ""), c, sym[c] }; print "}" }'
+}
+
+raw() {
+    codes=$(keycodes); [ -n "$codes" ] || codes='{}'
+    hyprctl binds -j | jq -r --argjson codes "$codes" '
+        def on(n): (((.modmask / n) | floor) % 2) == 1;
+        def keyname:
+            if startswith("mouse:272") then "Mouse left"
+            elif startswith("mouse:273") then "Mouse right"
+            elif startswith("XF86") then .[4:]
+            elif length == 1 then ascii_upcase
+            else (.[0:1] | ascii_upcase) + (.[1:] | ascii_downcase) end;
+        .[]
+        | select(.has_description)
+        | . as $b
+        | ($b.description) as $d
+        | select(($d | test("^dsp:(focus|window.move) workspace=[2-9]$")) | not)
+        | ($d | test("^dsp:(focus|window.move) workspace=1$")) as $ws
+        | ([ (if ($b | on(64)) then "Super" else empty end),
+             (if ($b | on(4))  then "Ctrl"  else empty end),
+             (if ($b | on(8))  then "Alt"   else empty end),
+             (if ($b | on(1))  then "Shift" else empty end),
+             (if $ws then "1-9"
+              elif $b.key == "" and $b.keycode > 0 then ($codes[$b.keycode | tostring] // "code \($b.keycode)" | keyname)
+              else ($b.key | keyname) end) ] | join(" ")) as $keys
+        | (if ($b | on(64)) then
+              (if $b.modmask == 64 then 0 elif $b.modmask == 65 then 1
+               elif $b.modmask == 68 then 2 elif $b.modmask == 72 then 3 else 4 end)
+           elif $b.modmask > 0 then 5
+           elif ($b.key | startswith("XF86")) then 7
+           else 6 end) as $rank
+        | "\($rank)\t\($keys)\t\($d)"' | LC_ALL=C sort -s -t "$(printf '\t')" -k1,1n -k2,2
+}
+
+if [ "$1" = --raw ]; then raw; exit; fi
+
+rt=${XDG_RUNTIME_DIR:-/tmp}
+tmp=$rt/jos-keybindings.$$
+trap 'rm -f "$tmp"' EXIT
+jos-actions > "$tmp"
+
+raw | awk -F'\t' -v actions="$tmp" '
+    BEGIN {
+        while ((getline line < actions) > 0) { split(line, f, "\t"); name[f[3]] = f[1] }
+        alias["jos-launch"] = "Launcher"
+        alias["jos-menu"] = "System menu"
+        alias["foot"] = "Terminal"
+        alias["playerctl next"] = "Next track"
+        alias["playerctl previous"] = "Previous track"
+        alias["playerctl play-pause"] = "Play / pause"
+        alias["brightnessctl -e4 -n2 set 5%+"] = "Brightness up"
+        alias["brightnessctl -e4 -n2 set 5%-"] = "Brightness down"
+        alias["wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"] = "Volume up"
+        alias["wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"] = "Volume down"
+        alias["wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"] = "Mute"
+        alias["wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"] = "Mute microphone"
+        alias["hyprctl dispatch '"'"'hl.dsp.exit()'"'"'"] = "Log out (no confirmation)"
+        alias["dsp:window.close"] = "Close window"
+        alias["dsp:window.float action=toggle"] = "Toggle floating"
+        alias["dsp:window.fullscreen mode=fullscreen"] = "Fullscreen"
+        alias["dsp:window.fullscreen mode=maximized"] = "Maximize"
+        alias["dsp:layout togglesplit"] = "Toggle split direction"
+        alias["dsp:window.drag"] = "Move window"
+        alias["dsp:window.resize"] = "Resize window"
+        alias["dsp:workspace.toggle_special scratchpad"] = "Scratchpad"
+        alias["dsp:window.move follow=false workspace=special:scratchpad"] = "Send window to scratchpad"
+        alias["dsp:focus workspace=m+1"] = "Next workspace"
+        alias["dsp:focus workspace=m-1"] = "Previous workspace"
+        alias["dsp:focus workspace=1"] = "Go to workspace"
+        alias["dsp:window.move workspace=1"] = "Move window to workspace"
+        alias["dsp:focus direction=left"] = "Focus left"
+        alias["dsp:focus direction=right"] = "Focus right"
+        alias["dsp:focus direction=up"] = "Focus up"
+        alias["dsp:focus direction=down"] = "Focus down"
+        alias["dsp:focus workspace=10"] = "Go to workspace 10"
+        alias["dsp:window.move workspace=10"] = "Move window to workspace 10"
+        alias["dsp:window.move monitor=l"] = "Move window to left screen"
+        alias["dsp:window.move monitor=r"] = "Move window to right screen"
+        alias["dsp:window.move monitor=u"] = "Move window to upper screen"
+        alias["dsp:window.move monitor=d"] = "Move window to lower screen"
+        alias["dsp:workspace.move monitor=l"] = "Move workspace to left screen"
+        alias["dsp:workspace.move monitor=r"] = "Move workspace to right screen"
+        alias["dsp:workspace.move monitor=u"] = "Move workspace to upper screen"
+        alias["dsp:workspace.move monitor=d"] = "Move workspace to lower screen"
+    }
+    {
+        d = $3
+        if (d in name) label = name[d]
+        else if (d in alias) label = alias[d]
+        else if (d ~ /^launch-or-focus /) { split(d, w, " "); app = w[3]; if (match(d, /--app-id=[^ ]+/)) app = substr(d, RSTART + 9, RLENGTH - 9); label = "Open or focus " app }
+        else if (d ~ /^hyprctl dispatch .*toggle_special\(/) { match(d, /toggle_special\("[a-z]+/); label = "Toggle " substr(d, RSTART + 16, RLENGTH - 16) " scratchpad" }
+        else label = d
+        printf "%-26s %s\n", $2, label
+    }' | fuzzel --dmenu --prompt '󰌌  ' --lines 16 --width 60 >/dev/null
+exit 0

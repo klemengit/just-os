@@ -1,0 +1,19 @@
+#!/bin/sh
+# jos-laptop-screen: switch the laptop screen off or on. Off only when another
+# monitor is on. On: the saved layout comes back through a config reload.
+mons=$(hyprctl monitors all -j) || exit 1
+say() { command -v notify-send >/dev/null && notify-send -t 3000 "$1"; echo "$1"; }
+
+internal=$(printf '%s' "$mons" | jq -r '[.[] | select(.name | test("^(eDP|LVDS|DSI)"))][0].name // empty')
+[ -n "$internal" ] || { say "No laptop screen found"; exit 1; }
+
+if [ "$(printf '%s' "$mons" | jq -r --arg n "$internal" '.[] | select(.name == $n) | .disabled')" = true ]; then
+    hyprctl reload >/dev/null
+    say "Laptop screen on"
+    exit 0
+fi
+
+others=$(printf '%s' "$mons" | jq -r --arg n "$internal" '[.[] | select(.name != $n and (.disabled | not))] | length')
+if [ "$others" -lt 1 ]; then say "No external monitor, laptop screen stays on"; exit 1; fi
+hyprctl eval "hl.monitor({ output = '$internal', disabled = true })" >/dev/null
+say "Laptop screen off"

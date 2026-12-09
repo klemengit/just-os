@@ -1,0 +1,80 @@
+System-level install steps. Each file is a POSIX sh script, run as root in
+name order (sh 10-packages.sh, sh 30-zram.sh, ...), and safe to run again: it
+only writes a file whose content differs and only enables what is not enabled.
+00-files.sh puts the just-os files from this repo in place (/usr/share/just-os,
+/usr/local/bin, a few files in /etc) and the home/ starter files the user does
+not have yet; the jos binary is not part of it (jos-install installs it).
+10-packages.sh installs config/packages, 11-aur.sh config/packages-aur
+(built with makepkg as the desktop user). Steps that set up something for the
+desktop user take the user from JOS_USER, else from SUDO_USER. lib.sh holds
+the shared helpers.
+
+make-iso: the install USB stick. After make-dist (see below), on Arch with
+archiso installed:
+
+    sudo sh install/make-iso
+
+It checks dist/ against dist/MANIFEST, copies archiso's releng profile (the
+official Arch live system), adds this repo (the files in git, without .git)
+and dist/ at /root/just-os, makes the wizard start by itself on the first
+console, and writes out/just-os-YYYY.MM.DD-x86_64.iso (work files in work/,
+removed at the end). Write the ISO to a stick with any ISO writer, or (this
+erases the stick; check the name with lsblk):
+
+    sudo dd if=out/just-os-YYYY.MM.DD-x86_64.iso of=/dev/sdX bs=4M oflag=sync status=progress
+
+Boot it in UEFI mode (the ISO has no BIOS boot). When the wizard is left,
+the shell stays; jos install starts it again.
+
+jos-install: the engine the wizard runs. Without the ISO: boot the official
+Arch live USB in UEFI mode, connect (iwctl for Wi-Fi), get this repo onto the
+live system (git clone, or copy it from a second USB stick), then:
+
+    just-os/dist/jos install           (the wizard; needs dist/, see below)
+    bash just-os/install/jos-install   (plain questions, without dist/)
+
+The wizard asks, one screen each: the network (it goes on by itself when an
+Arch mirror answers; else it lists the Wi-Fi networks iwd sees and joins one
+with its password), the disk and what to do with it (erase the
+whole disk; install into one partition and keep the others; edit partitions
+with cfdisk first; or, on a partition that holds just-os, reinstall and keep
+/home), computer and user name, the password (also the disk password unless
+you choose another), time zone and keyboard layout, an optional jos-home URL.
+It starts only after the disk or partition name is typed back, then runs
+jos-install and shows its progress.
+
+A whole disk gets a 2 GiB boot partition and an encrypted btrfs (@, @home,
+@log, @pkg, @snapshots). In one partition, the disk's EFI partition is reused
+without formatting (it needs 1 GiB free) and Limine is added next to the boot
+loaders already there. A reinstall rebuilds every subvolume but @home and
+creates the user again with the same uid. Then: the packages, Limine (main and
+LTS kernel), snapper with snap-pac, the boot screen with the password box
+(27-boot-splash.sh), tty1 autologin into Hyprland, the Wi-Fi networks joined
+on the live USB, jos and every numbered step here. Unattended: put the answers
+in a file or the environment (keys listed at the top of jos-install). Output
+goes to /var/log/jos-install.log.
+
+Your own setup (jos-home) can come later, as yourself, at any time:
+
+    jos sync https://github.com/you/jos-home
+
+then plain `jos sync` to update. A private repo needs your SSH key on the
+machine first (git@github.com:you/jos-home.git).
+
+Ready-made files: jos and the limine-snapper-sync package (snapshots in the
+boot menu) are not built on the new machine. On a dev machine run
+
+    sh install/make-dist
+
+before make-iso, or before copying the repo to the stick. It writes dist/ (git-ignored): the jos
+binary, the AUR package limine-snapper-sync (build: gradle, a GraalVM download,
+about 3 min and 9 GB RAM, capped at 10G) and dist/MANIFEST with checksums.
+jos-install uses what it finds there (checksum checked). Without dist/ it builds
+jos with Go, and step 26-snapshot-menu.sh skips the snapshot menu with one line
+saying how to add it later.
+
+Updates: the new jos is a new make-dist and a copy of dist/jos to
+/usr/local/bin (or jos-install again). limine-snapper-sync is listed in
+IgnorePkg (set by step 26), so jos update (yay -Sua) never rebuilds it. To
+update it: sh install/make-dist (rebuilds only when the AUR has a newer
+version), copy dist/ to the machine, sudo pacman -U dist/limine-snapper-sync-*.pkg.tar.zst

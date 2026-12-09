@@ -1,0 +1,20 @@
+#!/bin/sh
+# launch-or-focus <class-regex> <command...>
+# Focus the first window whose class matches, else start the command.
+# Turn focusing off (always start a new one): put the line
+#   focus-existing=no
+# in ~/.config/just-os/settings.
+if [ $# -lt 2 ]; then
+    echo "Usage: launch-or-focus <class-regex> <command...>" >&2
+    exit 1
+fi
+pattern=$1
+shift
+if ! grep -qsx 'focus-existing=no' "${XDG_CONFIG_HOME:-$HOME/.config}/just-os/settings"; then
+    addr=$(hyprctl clients -j | jq -r --arg p "$pattern" '[.[] | select(.class | test($p))][0].address // empty')
+    if [ -n "$addr" ]; then
+        exec hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
+    fi
+fi
+# Own scope, so systemd-oomd can stop this app alone (jos-run).
+exec setsid jos-run "$@" >/dev/null 2>&1

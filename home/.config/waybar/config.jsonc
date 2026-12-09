@@ -1,0 +1,4 @@
+{
+  "include": ["/usr/share/just-os/waybar/config.jsonc"]
+  // Your bar settings go here; a key set here wins over the default.
+}

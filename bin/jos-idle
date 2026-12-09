@@ -1,0 +1,23 @@
+#!/bin/sh
+# jos-idle: pause or resume the automatic screen lock (hypridle).
+# jos-idle --status: print Waybar JSON; the coffee cup is always shown, dim while
+# the lock is active and bright while the lock is paused (screen stays awake).
+if [ "$1" = --status ]; then
+    if pgrep -x hypridle >/dev/null; then
+        printf '{"text":"󰅶","class":"off","tooltip":"Keep awake: off (click to keep the screen awake)"}\n'
+    else
+        printf '{"text":"󰅶","class":"paused","tooltip":"Keep awake: on (click to allow the screen lock)"}\n'
+    fi
+    exit 0
+fi
+
+if pkill -x hypridle; then
+    msg='Screen lock paused'
+else
+    # Start it from the desktop session (not ssh), or locking fails.
+    setsid hypridle >/dev/null 2>&1 &
+    msg='Screen lock on'
+fi
+command -v notify-send >/dev/null && notify-send -t 2000 "$msg"
+pkill -RTMIN+11 waybar
+exit 0

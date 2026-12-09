@@ -1,0 +1,396 @@
+#!/bin/bash
+# jos-install: install just-os from the official Arch live ISO.
+# Run as root from a copy of the just-os repo:  bash install/jos-install [ANSWERS]
+# (jos install is the full-screen wizard that runs this script.)
+#
+# Asks for the disk, names, passwords, time zone and keyboard layout, shows a
+# summary and starts only after the disk name is typed back. ANSWERS is an
+# optional file of shell lines (KEY='value'); the same keys work as environment
+# variables. A key that is set is not asked:
+#   JOS_MODE disk (default: erase JOS_DISK), part (erase only JOS_PART, reuse
+#     the disk's EFI partition JOS_ESP without formatting it) or reinstall
+#     (JOS_PART holds just-os: rebuild the system, keep @home)
+#   JOS_DISK JOS_PART JOS_ESP JOS_HOSTNAME JOS_USER JOS_PASSWORD
+#   JOS_LUKS_PASSWORD (in reinstall: the current one)
+#   JOS_TIMEZONE JOS_XKB_LAYOUT (e.g. si, fr) JOS_KEYMAP (console keymap, from
+#     the layout when not set) JOS_HOME_URL (may be empty)
+#   JOS_CONFIRM (JOS_DISK in disk mode, JOS_PART otherwise: start without asking)
+#   JOS_CMDLINE_EXTRA (extra kernel parameters, e.g. console=ttyS0)
+# The output of every command goes to /tmp/jos-install.log (copied to
+# /var/log/jos-install.log on the new system); the screen shows one line per phase.
+set -eEu -o pipefail
+
+src=$(cd "$(dirname "$0")/.." && pwd)
+log=/tmp/jos-install.log
+exec 3>&1
+
+say() { printf '==> %s\n' "$*" >&3; printf '\n==> %s\n' "$*"; }
+die() { printf 'jos-install: %s\n' "$*" >&3; exit 1; }
+
+case ${1:-} in
+-h | --help) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 0 ;;
+?*) [ -f "$1" ] || die "no answers file $1"; . "$1" ;;
+esac
+
+[ "$(id -u)" = 0 ] || die "run as root"
+[ -d /sys/firmware/efi/efivars ] || die "not booted in UEFI mode (Limine is installed as a UEFI loader)"
+[ -f "$src/config/packages" ] || die "run it from the just-os repo (install/jos-install)"
+
+# ---- questions ------------------------------------------------------------
+
+ask() { # VAR PROMPT DEFAULT
+    [ -n "${!1+x}" ] && return 0
+    local v
+    read -rp "$2${3:+ [$3]}: " v || die "no answer for $1"
+    printf -v "$1" '%s' "${v:-$3}"
+}
+ask_secret() { # VAR PROMPT
+    [ -n "${!1:+x}" ] && return 0
+    local a b
+    while :; do
+        read -rsp "$2: " a || die "no answer for $1"; echo
+        read -rsp "Again: " b || die "no answer for $1"; echo
+        [ -n "$a" ] && [ "$a" = "$b" ] && break
+        echo "Empty or not the same, try again."
+    done
+    printf -v "$1" '%s' "$a"
+}
+
+# systemd's table of console keymaps and the matching XKB layouts
+kmap=/usr/share/systemd/kbd-model-map
+keymap_for() { # XKB layout -> console keymap: the table, else the same name, else us
+    local k
+    k=$(awk -v l="$1" '$1 !~ /^#/ && $2 == l && $4 == "-" {print $1; exit}' "$kmap" 2>/dev/null || true)
+    [ -z "$k" ] && [ -n "$(find /usr/share/kbd/keymaps -name "$1.map.gz" | head -n 1)" ] && k=$1
+    printf '%s' "${k:-us}"
+}
+
+# The USB stick the live system runs from is never offered.
+live=$(lsblk -no PKNAME "$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null)" 2>/dev/null || true)
+mode=${JOS_MODE:-disk}
+case $mode in disk | part | reinstall) ;; *) die "JOS_MODE is disk, part or reinstall, not $mode" ;; esac
+if [ -z "${JOS_DISK+x}" ]; then
+    echo "Disks:"
+    lsblk -dpno NAME,SIZE,MODEL -e 7,11 | grep -v "^/dev/${live:-none} " | sed 's/^/  /'
+fi
+ask JOS_DISK "Disk to install on (all data on it is erased)" ""
+[ -b "$JOS_DISK" ] && [ "$(lsblk -dno TYPE "$JOS_DISK")" = disk ] || die "$JOS_DISK is not a disk"
+[ "${JOS_DISK##*/}" != "$live" ] || die "$JOS_DISK holds the live system"
+espguid=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+if [ "$mode" != disk ]; then
+    [ -b "${JOS_PART:-}" ] && [ "$(lsblk -dno PKNAME "$JOS_PART")" = "${JOS_DISK##*/}" ] ||
+        die "JOS_PART must be a partition of $JOS_DISK"
+    if [ -z "${JOS_ESP:-}" ]; then
+        JOS_ESP=$(lsblk -lpno NAME,PARTTYPE "$JOS_DISK" | awk -v g=$espguid '$2 == g {print $1; exit}')
+    fi
+    [ -n "$JOS_ESP" ] && [ "$(lsblk -dno PARTTYPE "$JOS_ESP")" = $espguid ] ||
+        die "no EFI system partition on $JOS_DISK to put the boot files on"
+    [ "$JOS_PART" != "$JOS_ESP" ] || die "$JOS_PART is the EFI partition"
+    [ "$mode" != reinstall ] || [ "$(lsblk -dno FSTYPE "$JOS_PART")" = crypto_LUKS ] ||
+        die "$JOS_PART is not encrypted (LUKS), so it holds no just-os to reinstall"
+fi
+ask JOS_HOSTNAME "Computer name" ""
+[[ $JOS_HOSTNAME =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]] || die "computer name: letters, digits and - only"
+ask JOS_USER "User name" ""
+[[ $JOS_USER =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "user name: lower case letters, digits, _ and - only"
+ask_secret JOS_PASSWORD "Password for $JOS_USER (sudo)"
+if [ "$mode" = reinstall ]; then
+    ask_secret JOS_LUKS_PASSWORD "Current disk password of $JOS_PART"
+    printf '%s' "$JOS_LUKS_PASSWORD" | cryptsetup open --test-passphrase --key-file=- "$JOS_PART" ||
+        die "that is not the disk password of $JOS_PART"
+else
+    if [ -z "${JOS_LUKS_PASSWORD:-}" ]; then
+        read -rp "Use the same password for the disk (asked at every start)? [Y/n]: " v || die "no answer"
+        case $v in [nN]*) ;; *) JOS_LUKS_PASSWORD=$JOS_PASSWORD ;; esac
+    fi
+    ask_secret JOS_LUKS_PASSWORD "Disk encryption password (asked at every start)"
+fi
+ask JOS_TIMEZONE "Time zone" Europe/Ljubljana
+[ -f "/usr/share/zoneinfo/$JOS_TIMEZONE" ] || die "unknown time zone $JOS_TIMEZONE"
+if [ -z "${JOS_XKB_LAYOUT+x}" ] && [ -n "${JOS_KEYMAP:-}" ]; then # answers with a console keymap only
+    JOS_XKB_LAYOUT=$(awk -v k="$JOS_KEYMAP" '$1 == k {print $2; exit}' "$kmap" 2>/dev/null || true)
+    JOS_XKB_LAYOUT=${JOS_XKB_LAYOUT:-us}
+fi
+ask JOS_XKB_LAYOUT "Keyboard layout (XKB code: si, us, de, fr, ...)" us
+[[ $JOS_XKB_LAYOUT =~ ^[a-z][a-z0-9_]*$ ]] || die "keyboard layout: an XKB code like si or fr"
+[ -n "${JOS_KEYMAP:-}" ] || JOS_KEYMAP=$(keymap_for "$JOS_XKB_LAYOUT")
+[ -n "$(find /usr/share/kbd/keymaps -name "$JOS_KEYMAP.map.gz")" ] || die "unknown keymap $JOS_KEYMAP"
+ask JOS_HOME_URL "Your jos-home repo URL (empty: none, or later with jos sync URL)" ""
+
+if [ "$mode" = disk ]; then
+    part=$JOS_DISK
+    [[ $JOS_DISK == *[0-9] ]] && part=${JOS_DISK}p
+    esp=${part}1 luks=${part}2 target=$JOS_DISK
+else
+    esp=$JOS_ESP luks=$JOS_PART target=$JOS_PART
+fi
+
+others() { # the disk's other partitions, which stay as they are
+    lsblk -lpno NAME,SIZE,FSTYPE,LABEL "$JOS_DISK" | awk -v d="$JOS_DISK" -v e="$esp" -v t="$luks" \
+        '$1 != d && $1 != e && $1 != t {print "             " $0 "  (kept)"}'
+}
+if [ "${JOS_CONFIRM:-}" != "$target" ]; then # (the wizard shows its own summary)
+    {
+        echo
+        case $mode in
+        disk)
+            echo "  Disk       $JOS_DISK $(lsblk -dno SIZE,MODEL "$JOS_DISK") -> ERASED"
+            echo "             ${esp} 2 GiB boot (FAT32), ${luks} encrypted btrfs" ;;
+        part)
+            echo "  Disk       $JOS_DISK $(lsblk -dno SIZE,MODEL "$JOS_DISK")"
+            echo "             $luks $(lsblk -dno SIZE "$luks") -> ERASED, becomes encrypted btrfs"
+            echo "             $esp boot (EFI) kept, not formatted; Limine is added next to what is there"
+            others ;;
+        reinstall)
+            echo "  Disk       $JOS_DISK $(lsblk -dno SIZE,MODEL "$JOS_DISK")"
+            echo "             $luks just-os: system rebuilt, /home KEPT, disk password unchanged"
+            echo "             $esp boot (EFI) kept, the old just-os boot files replaced"
+            others ;;
+        esac
+        echo "  Computer   $JOS_HOSTNAME"
+        echo "  User       $JOS_USER (sudo), root locked"
+        echo "  Time zone  $JOS_TIMEZONE, keyboard $JOS_XKB_LAYOUT (console keymap $JOS_KEYMAP)"
+        echo "  jos-home   ${JOS_HOME_URL:-none}"
+        echo
+    } >&3
+    read -rp "Type $target to start: " JOS_CONFIRM || true
+    [ "$JOS_CONFIRM" = "$target" ] || die "not confirmed, nothing changed"
+fi
+
+# ---- install ----------------------------------------------------------------
+
+exec >"$log" 2>&1
+trap 'printf "jos-install: failed at line %s; last lines of %s:\n" "$LINENO" "$log" >&3; tail -n 25 "$log" >&3' ERR
+in_target() { arch-chroot /mnt "$@"; }
+
+say "Preparing the live system (keyring, mirrors)"
+systemctl start pacman-init.service || true
+systemctl stop reflector.service || true
+sh "$src/install/05-mirrors.sh"
+
+umount -R /mnt 2>/dev/null || true
+cryptsetup close root 2>/dev/null || true
+case $mode in
+disk)
+    say "Partitioning $JOS_DISK"
+    wipefs -af "$JOS_DISK"
+    sgdisk --zap-all "$JOS_DISK"
+    sgdisk -n1:0:+2G -t1:ef00 -c1:EFI -n2:0:0 -t2:8309 -c2:root "$JOS_DISK"
+    partprobe "$JOS_DISK"
+    udevadm settle ;;
+part)
+    say "Erasing $luks (the other partitions stay as they are)"
+    wipefs -af "$luks"
+    sgdisk -t"$(lsblk -dno PARTN "$luks")":8309 "$JOS_DISK" # partition type: Linux LUKS
+    partprobe "$JOS_DISK"
+    udevadm settle ;;
+esac
+
+if [ "$mode" = reinstall ]; then
+    say "Opening $luks and removing the old system (keeping @home and the package cache)"
+    printf '%s' "$JOS_LUKS_PASSWORD" | cryptsetup open --key-file=- "$luks" root
+    mount -o subvolid=5 /dev/mapper/root /mnt
+    [ -d /mnt/@ ] && [ -d /mnt/@home ] || die "$luks holds no just-os (@ and @home)"
+    # every subvolume except @home (and those inside it) and @pkg, deepest first;
+    # keeping @pkg saves downloading the packages again
+    btrfs subvolume list /mnt | sed 's/.* path //' | grep -v -e '^@home$' -e '^@home/' -e '^@pkg$' |
+        awk '{print length, $0}' | sort -rn | cut -d' ' -f2- |
+        while read -r sv; do btrfs subvolume delete "/mnt/$sv"; done
+    for sv in @ @log @pkg @snapshots; do [ -d "/mnt/$sv" ] || btrfs subvolume create "/mnt/$sv"; done
+    umount /mnt
+else
+    say "Encrypting $luks (LUKS2)"
+    printf '%s' "$JOS_LUKS_PASSWORD" | cryptsetup luksFormat --type luks2 --label just-os --batch-mode --key-file=- "$luks"
+    printf '%s' "$JOS_LUKS_PASSWORD" | cryptsetup open --key-file=- "$luks" root
+    say "Creating btrfs subvolumes"
+    mkfs.btrfs -f -L root /dev/mapper/root
+    mount /dev/mapper/root /mnt
+    for sv in @ @home @log @pkg @snapshots; do btrfs subvolume create "/mnt/$sv"; done
+    umount /mnt
+fi
+uuid=$(cryptsetup luksUUID "$luks")
+
+opts=noatime,compress=zstd
+mount -o "$opts,subvol=@" /dev/mapper/root /mnt
+mkdir -p /mnt/home /mnt/var/log /mnt/var/cache/pacman/pkg /mnt/.snapshots /mnt/boot
+mount -o "$opts,subvol=@home" /dev/mapper/root /mnt/home
+mount -o "$opts,subvol=@log" /dev/mapper/root /mnt/var/log
+mount -o "$opts,subvol=@pkg" /dev/mapper/root /mnt/var/cache/pacman/pkg
+mount -o "$opts,subvol=@snapshots" /dev/mapper/root /mnt/.snapshots
+if [ "$mode" = disk ]; then
+    say "Making the boot partition"
+    mkfs.fat -F 32 -n EFI "$esp"
+fi
+mount -t vfat "$esp" /mnt/boot
+if [ "$mode" = reinstall ] && [ -f /mnt/boot/limine.conf ]; then
+    # the old install's kernels, boot menu and snapshot kernels (a folder named by its machine id)
+    old_id=$(sed -n 's/^comment: machine-id=//p' /mnt/boot/limine.conf | head -n 1)
+    [ -z "$old_id" ] || rm -rf "/mnt/boot/${old_id:?}"
+    rm -f /mnt/boot/vmlinuz-linux* /mnt/boot/initramfs-linux* /mnt/boot/*-ucode.img /mnt/boot/limine.conf*
+fi
+[ "$mode" = disk ] || [ ! -e /mnt/boot/vmlinuz-linux ] ||
+    die "$esp already holds another Arch install's kernels (vmlinuz-linux); they would be overwritten"
+
+say "Installing packages (pacstrap, the longest part)"
+pkgs=(base base-devel linux linux-firmware btrfs-progs dosfstools limine efibootmgr
+    networkmanager openssh sudo man-db inetutils snapper snap-pac)
+grep -q GenuineIntel /proc/cpuinfo && pkgs+=(intel-ucode)
+grep -q AuthenticAMD /proc/cpuinfo && pkgs+=(amd-ucode)
+for d in /sys/bus/pci/devices/*; do # Intel graphics: video decoding (and screen recording)
+    if [[ $(cat "$d/class") == 0x03* && $(cat "$d/vendor") == 0x8086 ]]; then
+        pkgs+=(intel-media-driver)
+        break
+    fi
+done
+mapfile -t -O "${#pkgs[@]}" pkgs < <(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$src/config/packages")
+pacstrap -K /mnt "${pkgs[@]}"
+genfstab -U /mnt >> /mnt/etc/fstab
+
+say "Setting up locale, time, keyboard, $JOS_HOSTNAME and user $JOS_USER"
+sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /mnt/etc/locale.gen
+echo LANG=en_US.UTF-8 > /mnt/etc/locale.conf
+# KEYMAP: console and disk password; XKBLAYOUT: Hyprland (localectl changes both)
+printf 'KEYMAP=%s\nXKBLAYOUT=%s\n' "$JOS_KEYMAP" "$JOS_XKB_LAYOUT" > /mnt/etc/vconsole.conf
+echo "$JOS_HOSTNAME" > /mnt/etc/hostname
+ln -sf "/usr/share/zoneinfo/$JOS_TIMEZONE" /mnt/etc/localtime
+in_target locale-gen
+in_target hwclock --systohc
+if [ -d "/mnt/home/$JOS_USER" ]; then
+    # reinstall: the kept home folder decides the user and group numbers, so its files stay the user's
+    uid=$(stat -c %u "/mnt/home/$JOS_USER") gid=$(stat -c %g "/mnt/home/$JOS_USER")
+    if [ "$uid" -ge 1000 ] && ! in_target getent passwd "$uid" >/dev/null &&
+        ! in_target getent group "$gid" >/dev/null; then
+        in_target groupadd -g "$gid" "$JOS_USER"
+        in_target useradd -u "$uid" -g "$gid" -G wheel -s /bin/bash "$JOS_USER"
+    else
+        in_target useradd -U -G wheel -s /bin/bash "$JOS_USER"
+        in_target chown -R "$JOS_USER:$JOS_USER" "/home/$JOS_USER"
+    fi
+    say "Kept the home folder /home/$JOS_USER"
+else
+    in_target useradd -m -G wheel -s /bin/bash "$JOS_USER"
+    rm -f "/mnt/home/$JOS_USER/.bashrc" "/mnt/home/$JOS_USER/.bash_profile" # just-os ones come from home/
+fi
+printf '%s:%s\n' "$JOS_USER" "$JOS_PASSWORD" | in_target chpasswd
+in_target passwd -l root
+echo '%wheel ALL=(ALL:ALL) ALL' > /mnt/etc/sudoers.d/10-wheel
+chmod 440 /mnt/etc/sudoers.d/10-wheel
+# The disk password is the only password at boot: tty1 logs in by itself and
+# ~/.bash_profile starts Hyprland there.
+mkdir -p /mnt/etc/systemd/system/getty@tty1.service.d
+cat > /mnt/etc/systemd/system/getty@tty1.service.d/autologin.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty -o '-p -f -- \\\\u' --noclear --autologin $JOS_USER %I \$TERM
+EOF
+
+# Wi-Fi networks joined on the live system (iwd) become NetworkManager profiles.
+for f in /var/lib/iwd/*.psk /var/lib/iwd/*.open; do
+    [ -f "$f" ] || continue
+    ssid=${f##*/} ssid=${ssid%.*}
+    [[ $ssid == =* ]] && ssid=$(printf "$(sed 's/../\\x&/g' <<< "${ssid#=}")")
+    psk=$(sed -n 's/^Passphrase=//p' "$f")
+    [ -n "$psk" ] || psk=$(sed -n 's/^PreSharedKey=//p' "$f")
+    nm="/mnt/etc/NetworkManager/system-connections/${ssid//\//_}.nmconnection"
+    {
+        printf '[connection]\nid=%s\nuuid=%s\ntype=wifi\n\n[wifi]\nmode=infrastructure\nssid=%s\n\n' \
+            "$ssid" "$(cat /proc/sys/kernel/random/uuid)" "$ssid"
+        [ -z "$psk" ] || printf '[wifi-security]\nkey-mgmt=wpa-psk\npsk=%s\n\n' "$psk"
+        printf '[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n'
+    } > "$nm"
+    chmod 600 "$nm"
+    say "Wi-Fi profile copied: $ssid"
+done
+
+say "Putting the just-os files in place"
+rm -rf /mnt/root/just-os
+mkdir -p /mnt/root/just-os
+tar -C "$src" --exclude=.git -cf - . | tar -C /mnt/root/just-os --no-same-owner -xf -
+in_target env JOS_USER="$JOS_USER" sh /root/just-os/install/00-files.sh
+
+say "Building the initramfs (sd-encrypt, snapshot overlay)"
+sed -i 's/^HOOKS=.*/HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems sd-btrfs-overlayfs fsck)/' \
+    /mnt/etc/mkinitcpio.conf
+in_target mkinitcpio -P
+
+say "Installing the Limine boot loader"
+mkdir -p /mnt/boot/EFI/limine /mnt/boot/EFI/BOOT
+cp /mnt/usr/share/limine/BOOTX64.EFI /mnt/boot/EFI/limine/BOOTX64.EFI
+# firmware fallback path; on a shared EFI partition only when no other loader has it
+if [ "$mode" = disk ] || [ ! -e /mnt/boot/EFI/BOOT/BOOTX64.EFI ]; then
+    cp /mnt/usr/share/limine/BOOTX64.EFI /mnt/boot/EFI/BOOT/BOOTX64.EFI
+fi
+cmdline="rd.luks.name=$uuid=root root=/dev/mapper/root rootflags=subvol=@ rw quiet mem_sleep_default=deep"
+cat > /mnt/boot/limine.conf <<EOF
+timeout: 3
+
+/Arch Linux
+    protocol: linux
+    path: boot():/vmlinuz-linux
+    cmdline: $cmdline${JOS_CMDLINE_EXTRA:+ $JOS_CMDLINE_EXTRA}
+    module_path: boot():/initramfs-linux.img
+
+EOF
+
+# before the steps: 25-snapper.sh turns on snapshots of every pacman run
+. "$src/install/lib.sh"
+if jos_bin=$(dist_file jos); then
+    say "Installing jos (ready-made, from dist/)"
+    install -m 755 "$jos_bin" /mnt/usr/local/bin/jos
+else
+    say "Building jos with Go (no dist/ here; install/make-dist makes a ready-made one)"
+    in_target sh -eu -c '
+        had_go=$(pacman -Qq go 2>/dev/null || true)
+        pacman -S --needed --noconfirm --asdeps go
+        tmp=$(mktemp -d)
+        cd /root/just-os/jos
+        GOPATH=$tmp/go GOCACHE=$tmp/cache GOFLAGS=-modcacherw go build -trimpath -ldflags="-s -w" -o /usr/local/bin/jos .
+        rm -rf "$tmp"
+        [ -n "$had_go" ] || pacman -Rns --noconfirm go
+    '
+fi
+
+for s in /mnt/root/just-os/install/[0-9]*.sh; do
+    s=${s##*/}
+    [ "$s" = 00-files.sh ] && continue
+    say "Step $s"
+    in_target env JOS_USER="$JOS_USER" sh "/root/just-os/install/$s"
+done
+
+if [ -n "$JOS_HOME_URL" ]; then
+    say "Applying jos-home: jos sync $JOS_HOME_URL"
+    # jos sync installs packages with sudo; allowed without a password only for this run
+    echo "$JOS_USER ALL=(ALL:ALL) NOPASSWD: ALL" > /mnt/etc/sudoers.d/99-jos-install
+    if ! in_target sh -c 'yes "" | runuser -u "$1" -- env HOME="/home/$1" jos sync "$2"' - "$JOS_USER" "$JOS_HOME_URL"; then
+        say "jos sync had problems (see the log); after login run: jos sync $JOS_HOME_URL"
+    fi
+    rm -f /mnt/etc/sudoers.d/99-jos-install
+fi
+
+say "First snapshot"
+rm -rf /mnt/root/just-os
+in_target snapper --no-dbus -c root create -d "jos-install"
+# limine-snapper-sync adds only the newest snapshot at each sync, and its
+# service does not run here: sync now, or this snapshot never gets a menu entry
+if in_target sh -c 'command -v limine-snapper-sync' >/dev/null; then
+    in_target limine-snapper-sync || say "Boot menu sync failed; the snapshot menu fills after the next pacman run"
+fi
+
+say "Adding the UEFI boot entry"
+# Entries of an earlier install for the same loader would point at old partitions:
+# on a new disk remove all Limine entries, on a shared disk only those on this EFI partition.
+# (sed, not grep: no match must not fail and set off the ERR trap)
+esp_partuuid=$(lsblk -dno PARTUUID "$esp")
+for n in $(efibootmgr -v | sed -n '/EFI\\limine\\BOOTX64\.EFI/I s/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p'); do
+    if [ "$mode" = disk ] || efibootmgr -v | grep "^Boot$n" | grep -qi "$esp_partuuid"; then
+        efibootmgr -q -b "$n" -B
+    fi
+done
+efibootmgr -q --create --disk "$JOS_DISK" --part "$(lsblk -dno PARTN "$esp")" --label Limine \
+    --loader '\EFI\limine\BOOTX64.EFI'
+
+say "Unmounting"
+cp "$log" /mnt/var/log/jos-install.log
+umount -R /mnt
+cryptsetup close root
+say "Done. Remove the USB stick and reboot."

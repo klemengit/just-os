@@ -1,0 +1,20 @@
+#!/bin/sh
+# jos-popup CMD...: open CMD in a floating popup terminal.
+# Only one popup at a time: a new one replaces the open one. The same command
+# again focuses it if it is open but not focused, and closes it if focused.
+state=${XDG_RUNTIME_DIR:-/tmp}/jos-popup
+if [ -f "$state" ]; then
+    read -r pid prev < "$state"
+    if [ "$prev" = "$*" ] && kill -0 "$pid" 2>/dev/null \
+        && ! grep -qsx 'focus-existing=no' "${XDG_CONFIG_HOME:-$HOME/.config}/just-os/settings"; then
+        active=$(hyprctl activewindow -j | jq -r '.pid // empty')
+        if [ "$active" != "$pid" ]; then
+            addr=$(hyprctl clients -j | jq -r --argjson p "$pid" '[.[] | select(.pid == $p)][0].address // empty')
+            [ -n "$addr" ] && exec hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
+        fi
+    fi
+    rm -f "$state"
+    if kill "$pid" 2>/dev/null && [ "$prev" = "$*" ]; then exit 0; fi
+fi
+foot --app-id=jos-popup -e "$@" &
+echo "$! $*" > "$state"

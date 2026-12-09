@@ -1,0 +1,2 @@
+// Adds the CSS class "light" to the bar, which turns on the rules in waybar.css.
+{ "name": "light" }

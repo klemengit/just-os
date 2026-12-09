@@ -1,0 +1,145 @@
+# just-os
+
+A plain Arch Linux + Hyprland desktop: lightweight, keyboard driven, quick to
+install. The essentials are set up for you: disk encryption, firewall,
+snapshots you can boot into, a backup kernel and safe updates. Small terminal
+tools (TUIs) handle Wi-Fi, audio, displays, power and more.
+
+Your personal setup lives in a git repo of your own (a "jos-home"). On a new
+machine you give just-os its URL and it applies your setup.
+
+> **Early days.** just-os is young and so far tested on one laptop (ThinkPad
+> X1 Carbon 6th gen) and in a VM. Expect rough edges, and keep backups.
+
+just-os owes a lot to [Omarchy](https://github.com/omacom/omarchy) by DHH and
+its contributors: the idea of an opinionated, keyboard-driven Arch + Hyprland
+setup that installs in one go, and several of its practices and scripts.
+
+**Why not just use Omarchy?** Omarchy is a great setup, but it is one
+person's taste, and its updates change your desktop under you: new aliases
+and key bindings, changed defaults, and your own edits to re-apply afterwards.
+just-os is a working base layer: still a bit opinionated, but less so, and
+meant for anyone to layer their own setup on:
+
+- **Updates never touch your config.** Every config is just-os defaults plus
+  your own file, loaded last, that no update writes to.
+- **Your setup is yours.** It lives in your own git repo (jos-home), and
+  `jos sync` applies it on any machine.
+- **Less on top.** Fewer themes and tools by default; the rest are extras
+  you switch on.
+
+![Launcher](docs/screens/launcher.jpg)
+![Power](docs/screens/power.jpg)
+
+## Install
+
+1. On an Arch machine with this repo (and Go, git, archiso), make the
+   ready-made files and the install ISO:
+
+       sh install/make-dist
+       sudo sh install/make-iso
+
+   The ISO is `out/just-os-YYYY.MM.DD-x86_64.iso`.
+2. Write it to a USB stick. Any ISO writer works, or `dd`. This erases
+   everything on the stick, so check its name with `lsblk` first and replace
+   `/dev/sdX`:
+
+       sudo dd if=out/just-os-YYYY.MM.DD-x86_64.iso of=/dev/sdX bs=4M oflag=sync status=progress
+
+3. Boot the stick in UEFI mode. The installer starts by itself. The first
+   screen is the network: with a cable it goes on by itself, else pick your
+   Wi-Fi network and type its password.
+4. Answer the screens, then reboot. If you leave the installer, `jos install`
+   starts it again.
+
+The wizard asks for the disk, user name, password, time zone, keyboard layout
+and an optional jos-home URL. It changes nothing until you type the disk name
+back. You can install in four ways:
+
+- **Whole disk:** erases the disk.
+- **One partition:** keeps the other partitions and adds just-os next to the
+  boot loaders already on the disk.
+- **cfdisk:** edit the partitions first.
+- **Reinstall:** reinstalls just-os and keeps `/home`.
+
+One password unlocks both the disk and your user. For the details, see
+`install/README`.
+
+**Without the ISO:** boot the official Arch ISO, connect (`iwctl` for Wi-Fi),
+put this repo with `dist/` on it (`git clone`, or copy it from a second USB
+stick) and run `just-os/dist/jos install`. Without `dist/`, run
+`bash just-os/install/jos-install` (plain questions).
+
+## Your own setup (jos-home)
+
+    jos sync https://github.com/you/jos-home    # first time
+    jos sync                                    # later, to update
+
+A jos-home holds packages, files for `~`, config repos, extras to switch on and
+setup scripts.
+
+**Updates never touch your config.** Each config has two layers. just-os
+defaults live in `/usr/share/just-os`, and updates may replace them. Your file
+(for example `~/.config/hypr/user.lua` or `~/.config/bash/user.sh`) is loaded
+last, and no update ever writes to it. Your top-level files (`~/.bashrc`,
+`~/.config/hypr/hyprland.lua`) contain only the line that loads the defaults.
+
+## Daily use
+
+| Key | Action |
+|---|---|
+| Super Space | Launcher: apps and actions, each with its key |
+| Super Alt K | List of all keys (searchable) |
+| Super Alt Space | System menu |
+| Super Return | Terminal |
+| Super W / Q | Close window |
+| Super 1-9, 0 | Go to workspace (Shift: move the window there) |
+| Super H/J/K/L | Move window to the screen in that direction |
+| Super Ctrl N / B / A | Wi-Fi / Bluetooth / Audio |
+| Super Ctrl D / P / U | Displays / Power and charge limit / USB drives |
+| Super Ctrl L | Lock |
+| Super Shift S | Screenshot of an area |
+| Alt Print | Record the screen (options first) |
+
+Rare actions have no key; find them in the launcher.
+
+The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
+`drives`, `record`, `vpn`, `agents`, plus:
+
+- `jos update`: shows the Arch news, then updates pacman and AUR packages, and
+  checks for firmware updates and needed reboots.
+- `jos extras`: lists the optional software and installs or removes it (`/` to
+  search). Removal keeps packages that something else still needs.
+- `jos sync`: applies your jos-home.
+
+## Safety net
+
+- **Snapshots:** snapper takes a snapshot before every package change. You can
+  boot any snapshot from the Limine boot menu.
+- **Backup kernel:** the boot menu also has the LTS kernel (the long-term
+  support version), in case the main kernel breaks.
+- **Firewall:** ufw blocks incoming connections; extras such as `ssh` open only what they need.
+- **Encryption:** the disk is encrypted with LUKS.
+- **Memory:** zram (compressed swap in memory) and systemd-oomd (stops runaway
+  programs before the system freezes).
+
+## Repo layout
+
+| Path | Contents |
+|---|---|
+| `install/` | Install steps (`NN-name.sh`, run as root, safe to run again) and `jos-install` |
+| `config/` | Defaults copied to `/usr/share/just-os`, and the package lists |
+| `bin/` | Scripts copied to `/usr/local/bin` |
+| `home/` | Starter files for a new user's home (only the import lines) |
+| `extras/` | Optional software: `packages`, `setup/`, `uninstall/`, `README` |
+| `jos/` | The `jos` command (Go, one static binary) |
+| `docs/` | Screenshots |
+
+To get changes from this repo onto an installed machine: `git pull`, then
+`sudo sh install/00-files.sh`. To apply all steps again, run each `install/NN-*.sh`
+the same way.
+
+## License
+
+MIT, see `LICENSE`. Files copied from other projects, with their licenses,
+are listed in `NOTICE`.

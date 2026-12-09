@@ -1,0 +1,11 @@
+# just-os bash defaults (replaced by updates). Put your own settings in ~/.config/bash/user.sh
+[[ $- == *i* ]] || return
+
+_jos_bash=${BASH_SOURCE[0]%/*}
+_jos_share=${_jos_bash%/*}
+PS1='\w \$ '   # plain prompt; starship replaces it when installed
+for _jos_f in shell aliases init; do source "$_jos_bash/$_jos_f"; done
+unset _jos_f _jos_bash _jos_share
+
+# Your own settings: loaded last, so they win. Never written by updates.
+[[ -f ~/.config/bash/user.sh ]] && source ~/.config/bash/user.sh

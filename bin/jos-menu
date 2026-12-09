@@ -1,0 +1,73 @@
+#!/bin/sh
+# jos-menu: keyboard menu (like Omarchy's system menu), drawn with fuzzel.
+# One level at a time; Esc closes the whole menu.
+#
+# Entries are read from the actions file, see below.
+# Long jobs run in a floating foot via "jos-popup jos-menu --job NAME".
+
+# pick PROMPT: read lines from stdin, print the chosen line, exit if Esc.
+pick() {
+    items=$(cat)
+    n=$(printf '%s\n' "$items" | wc -l)
+    printf '%s\n' "$items" | fuzzel --dmenu --prompt "$1  " --lines "$n" --width 30 || exit 0
+}
+
+# Entries come from the actions file (jos-actions): one top-level entry per
+# category, and a category with one action runs it directly. To add or change
+# an entry, edit ~/.config/just-os/actions.tsv (or /usr/share/just-os/launcher/actions.tsv).
+
+cat_icon() {
+    case $1 in
+        Setup) printf '󰒓' ;; Toggle) printf '󰔡' ;; Capture) printf '󰹑' ;; Install) printf '󰏖' ;;
+        Update) printf '󰚰' ;; System) printf '󰐥' ;; Help) printf '󰌌' ;; *) printf '󰘳' ;;
+    esac
+}
+
+# run_action NAME: run the command of the action called NAME.
+run_action() {
+    cmd=$(jos-actions | awk -F'\t' -v n="$1" '$1 == n { print $3; exit }')
+    [ -n "$cmd" ] && exec sh -c "$cmd"
+}
+
+menu_top() {
+    cats=$(jos-actions | awk -F'\t' '!seen[$4]++ { print $4 }')
+    choice=$({ printf '%s\n' "󰀻  Apps"
+               for c in $cats; do printf '%s  %s\n' "$(cat_icon "$c")" "$c"; done; } | pick Menu)
+    case $choice in
+        *Apps) exec fuzzel ;;
+        '') exit 0 ;;
+    esac
+    menu_category "${choice#*  }"
+}
+
+menu_category() {
+    names=$(jos-actions | awk -F'\t' -v c="$1" '$4 == c { print $1 }')
+    if [ "$(printf '%s\n' "$names" | wc -l)" = 1 ]; then run_action "$names"; fi
+    choice=$(jos-actions | awk -F'\t' -v c="$1" '$4 == c { printf "%s  %s\n", $2, $1 }' | pick "$1")
+    [ -n "$choice" ] && run_action "${choice#*  }"
+}
+
+# confirm QUESTION: succeed only when the user picks Yes (No is the default).
+confirm() {
+    [ "$(printf 'No\nYes\n' | fuzzel --dmenu --prompt "$1?  " --lines 2 --width 30)" = Yes ]
+}
+
+# job NAME: runs inside the popup terminal, waits for Enter at the end.
+job() {
+    case $1 in
+        install) pkgs=$(pacman -Slq | fzf -m --preview 'pacman -Si {}' --preview-window=down:50%:wrap) &&
+                 [ -n "$pkgs" ] && sudo pacman -S $pkgs ;;
+        aur)     pkgs=$(yay -Slqa | fzf -m --preview 'yay -Si {}' --preview-window=down:50%:wrap) &&
+                 [ -n "$pkgs" ] && yay -S $pkgs ;;
+        remove)  pkgs=$(pacman -Qqe | fzf -m --preview 'pacman -Qi {}' --preview-window=down:50%:wrap) &&
+                 [ -n "$pkgs" ] && sudo pacman -Rns $pkgs ;;
+    esac
+    printf '\nDone. Press Enter to close.'
+    read -r _
+}
+
+case $1 in
+    --job) job "$2" ;;
+    --confirm) q=$2; shift 2; confirm "$q" && exec "$@" ;;
+    *)     menu_top ;;
+esac

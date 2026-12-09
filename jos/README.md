@@ -1,0 +1,214 @@
+# jos
+
+Small keyboard-driven TUIs for just-os, in one static binary. Charm libraries
+(Bubble Tea v2, Lip Gloss v2), Tokyo Night colours from `internal/style`.
+
+    jos wifi     Wi-Fi via NetworkManager (D-Bus, no nmcli)
+    jos display  Monitor info, brightness, nightlight (Hyprland)
+    jos power    Battery and power profile (sysfs, power-profiles-daemon)
+    jos audio    Volume, mute, default output and input (PipeWire)
+    jos agents   Claude account usage and switching (claude-swap)
+    jos drives   USB drives: mount, unmount, eject (lsblk, udisksctl)
+    jos extras   See, switch on and uninstall just-os extras (vpn, tailscale, langs)
+    jos record   Options popup before a screen recording (jos-record records)
+    jos update   Arch news, pacman and AUR update, reboot and firmware check
+    jos install  Install just-os from the live USB (questions, then install/jos-install)
+
+## Build and install
+
+    go build -trimpath -ldflags="-s -w" -o ~/.local/bin/jos .
+
+## jos wifi
+
+Flags: `--demo` (fake in-memory backend, touches nothing; also `JOS_DEMO=1`),
+`--once` (print one frame and exit), `--timing`.
+
+| Key | Action |
+|---|---|
+| j / k, arrows | move |
+| Enter | connect (saved: activate; new secured: password field; open: direct) |
+| Tab | show or hide the password |
+| d | disconnect |
+| f | forget saved network (then y to confirm) |
+| r | rescan |
+| w | Wi-Fi radio on/off |
+| q, Esc | quit |
+
+## jos display
+
+Monitor layout and settings on one screen: the monitors drawn to scale, and
+for the selected one its resolution (with refresh rate), size (scale as a
+percentage, only values Hyprland takes as given), brightness and on/off.
+Arrows put the selected monitor left of, right of, above or below the others,
+always edge to edge; a layout with overlapping or detached monitors is never
+produced and is refused on apply. Enter saves the layout for exactly this set
+of connected monitors ("desk") in `~/.config/hypr/monitor-layout.lua`,
+reloads Hyprland and undoes it unless kept within 10 s. Brightness applies at
+once: `brightnessctl` for the laptop, `ddcutil` for external monitors (read in
+the background; "not supported" when the monitor does not answer DDC/CI).
+Flags: `--demo`, `--once` (`--size=WxH`, default 72x22), `--timing`.
+
+| Key | Action |
+|---|---|
+| tab / shift+tab | select monitor |
+| ← → ↑ ↓ | place it left of / right of / above / below the others |
+| j / k | setting row |
+| h / l (H / L) | change value (small steps) |
+| Enter | apply, save for this desk; y keeps, n or 10 s undoes |
+| m | mirror the laptop on the external monitors, for now (not saved) |
+| o | laptop screen off / on, for now (not saved; 10 s undo when off) |
+| a | advanced: rotation, mirror a monitor, edge offset, exact x / y, default workspace |
+| r | read the monitors from Hyprland again |
+| ? | keys |
+| Esc, q | discard changes / back / quit |
+
+## jos power
+
+Battery (percent, state, time to empty or full, draw in W, health =
+energy_full / energy_full_design, cycles) from `/sys/class/power_supply`,
+refreshed every 2 s; fields the battery does not report are hidden. A charge
+limit (`charge_control_end_threshold`) is shown read-only. The power profile
+(power-saver, balanced, performance) is read and set through
+power-profiles-daemon on D-Bus (UPower name first, `net.hadess` as fallback);
+without the daemon one dim line says so. Flags: `--demo`, `--once`, `--timing`.
+
+| Key | Action |
+|---|---|
+| j / k, arrows | select profile |
+| Enter | set the selected profile |
+| q, Esc | quit |
+
+## jos drives
+
+Removable drives (lsblk: hotplug or removable disks with media), each with its
+filesystems, label, size and mount point; refreshed every 2 s. Acts through
+udisksctl, so no root is needed. On a drive row the keys act on all its
+filesystems. `--status` prints the bar module's JSON (an icon only while a
+drive is plugged in). Flags: `--demo`, `--once`, `--status`.
+
+| Key | Action |
+|---|---|
+| j / k, arrows | select |
+| Enter, m | mount |
+| u | unmount |
+| e | eject: unmount all, then power the drive off |
+| o | open the mount point in a terminal file manager (shown only if yazi, lf, nnn, ranger or mc is installed) |
+| r | refresh |
+| q, Esc | quit |
+
+## jos update
+
+Not a TUI: a short flow in the terminal. Shows Arch news published since the
+last update (`~/.local/state/just-os/news-seen`; first run: last 30 days),
+asks to go on, runs `sudo pacman -Syu` (snap-pac snapshots before and after)
+and `yay -Sua`, then says whether a reboot is needed (running kernel's modules
+gone from `/usr/lib/modules`) and lists firmware updates from fwupd. Flags:
+`--dry-run` (print the update commands, run only the checks), `--news`, `--wait`
+(wait for Enter at the end; the launcher uses it).
+
+## jos install
+
+For the Arch live USB, as root. Six steps (Enter or Tab next, Esc or Shift+Tab
+back): disk and layout, computer and user name, time zone and keyboard,
+password, jos-home URL (optional), summary. The summary lists what is erased
+and what is kept; the install starts only when you type the disk (or
+partition) path. Disk choices: erase the whole disk; install into one
+partition of at least 20 GiB and keep the others (reuses the existing boot
+partition without formatting it, if it has 1 GiB free and no other Arch
+kernels); edit partitions first with cfdisk; for an encrypted partition,
+"Reinstall, keep my files" (asks for the current disk password, keeps `@home`).
+
+The window only asks. `install/jos-install` of the repo does the work: it gets
+the answers as `JOS_*` environment variables (`JOS_MODE` = `disk`, `part` or
+`reinstall`, `JOS_DISK`, `JOS_PART`, `JOS_ESP`, `JOS_HOSTNAME`, `JOS_USER`,
+`JOS_PASSWORD`, `JOS_LUKS_PASSWORD`, `JOS_TIMEZONE`, `JOS_XKB_LAYOUT`,
+`JOS_HOME_URL`, `JOS_CONFIRM`). Its `==> ` lines become the progress list; other
+output is shown on failure. Flags: `--repo DIR` (default: the parent of the
+binary's directory, the current directory, `/root/just-os`), `--dry-run`
+(print the answers, passwords as `***`, and exit), `--demo` (fake disks and a
+fake install; a computer name `fail` shows a failed install; the demo disk
+password is `demo`), `--once`.
+
+## jos audio
+
+Replaces wiremix as the audio popup. Output (sinks) and input (microphones,
+not monitors) each show the volume and muted state of the default device and a
+list of devices with friendly names; the default one is marked `● active`.
+Both blocks sit on one screen when they fit, otherwise two tabs (1 Output /
+2 Input). Reads `pw-dump` (JSON) every second, so Bluetooth devices appear and
+vanish live; acts with `wpctl set-volume`, `set-mute`, `set-default`.
+Volume and mute apply to the section's default device (the bar shown), capped
+at 100 %. Flags: `--demo`, `--once`, `--timing`.
+
+| Key | Action |
+|---|---|
+| j / k, arrows | select device in the section |
+| h / l, left / right | volume -5% / +5% |
+| m | mute / unmute |
+| Enter | make the selected device the default |
+| Tab, 1, 2 | switch section |
+| q, Esc | quit |
+
+## jos agents
+
+Usage of every Claude account from `cswap list --json`: per account the slot
+number, alias or email, `● active`, 5h and 7d bars (green < 70 %, amber < 90 %,
+red above) with "resets in ...", and dimmer per-model weekly lines. The popup
+opens at once with a loading line; usage loads in the background, refreshes
+every 3 min and on `r`. Switching runs `cswap switch <n> --json`; the result or
+error shows in a status line. Without `cswap` one dim line says so. Flags:
+`--demo` (fake accounts, switching changes nothing real), `--once`, `--timing`.
+
+`jos agents --status` prints one line of Waybar JSON: `text` is a robot icon,
+`class` is `ok`, `warn` (>= 70 %), `crit` (>= 90 %) from the active account's
+larger of 5h and 7d, or `none` on any error; `tooltip` has one line per
+account. It gives up after 10 s.
+
+| Key | Action |
+|---|---|
+| j / k, arrows | select account |
+| Enter | switch to the selected account |
+| b | switch to the best account (`--strategy best`) |
+| r | refresh |
+| q, Esc | quit |
+
+## jos vpn
+
+One window for the GlobalProtect VPN (through gpconnect) and Tailscale, as two tabs. It opens on the one in use (VPN if connected or connecting, else Tailscale if connected, else VPN). `jos tailscale` is the same window opened on the Tailscale tab.
+
+Both are extras (`vpn`, `tailscale`, switched on by `jos sync`): a tab shows only when its extra is on, `--status` prints empty text (no bar icon) when neither is, and the command prints "Not enabled: ..." instead of opening.
+
+Keys everywhere: Tab / Shift-Tab or 1 / 2 switch tab, q / Esc quit. While the VPN password or portal field has focus, every key goes to that field (Esc cancels it).
+
+- VPN tab: status with timer, portal, address, ESP or HTTPS, session expiry, idle timeout, warnings. Enter/c connect or disconnect, e edit portal, r refresh. The root password is asked in the window (masked) and handed to sudo through a 0600 FIFO; it is never logged or stored.
+- Tailscale tab: up/down and exit-node switches, an exit-node picker and a dim peers list (refreshes every 5 s). j/k move, Enter toggle or pick, r refresh. Needs `sudo tailscale set --operator=$USER` once.
+
+Flags: `--demo`, `--once`, `--timing`, `--status` (one Waybar JSON line for both, read in parallel, 3 s limit). Class: `error` (VPN failed or needs the password), `connecting` (VPN coming up, text shows the timer), `on` (VPN connected or a Tailscale exit node is active), `ts` (only Tailscale connected), `off`. The tooltip has one line per service.
+
+## jos extras
+
+Window: every extra in `/usr/share/just-os/extras` with its status (off, on,
+pending, or on from a shared layer). Space marks a change, Enter applies. Flags:
+`--demo`, `--once` (`--once --mark vpn,langs` draws the confirm screen).
+
+Command line, same code path as the window:
+
+    jos extras list
+    jos extras add NAME...       add to the extras file in jos-home, then jos sync
+    jos extras remove NAME...    uninstall (asks y/N; --yes skips; --dry-run shows only)
+
+Uninstall runs `uninstall/NN-*.sh` of the extra, then `pacman -Rns` on the
+packages it brought: those recorded in `~/.local/state/just-os/extras.d/NAME.pkgs`
+by `jos sync` when the extra was switched on (packages that were not installed
+then). Without a record (extras set up before this existed) the extra's package
+list is used, and the confirm screen says so. A package stays when it is a
+default package, is in a `packages` file of jos-home or a layer, or belongs to
+another enabled extra. A package that a package outside the set needs (found
+with `pacman -Rs -p`) also stays, shown as "needed by udiskie". Only if pacman
+still refuses, nothing is changed. Then the name leaves the extras file and the state file,
+and its entries leave `setup-done`, so switching it on again runs setup again.
+`add` and `remove` first pull jos-home (jos sync skips a pull when the extras
+file has local changes), then edit the file, then apply. Packages that are not
+in the repos are installed from the AUR with yay by `jos sync`, as for any
+`packages` file. Afterwards it offers `git commit` of the extras file in jos-home (`--commit`,
+`--no-commit`; never pushes).

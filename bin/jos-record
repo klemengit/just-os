@@ -1,0 +1,182 @@
+#!/bin/sh
+# jos-record: screen recording (gpu-screen-recorder).
+#   jos-record                 stop if recording, else open the options popup (jos record)
+#   jos-record go              start with the saved options (the popup calls this)
+#   jos-record screen          start now: full screen, saved options, no popup
+#   jos-record region          start now: pick a region, saved options, no popup
+#   jos-record start [WHAT] [KEY=VALUE...]   start with the saved options, changed by
+#                              what= region|screen, region=WxH+X+Y (skips the picker),
+#                              desktop= mic= countdown= cursor= 1|0, webcam= off|small|medium|large
+#   jos-record --stop          stop if recording
+#   jos-record --status        print Waybar JSON (empty text = hidden)
+# Options are saved by the popup in ~/.local/state/just-os/record.
+# Files go to ~/Videos. Bar module signal: RTMIN+10.
+dir=${XDG_RUNTIME_DIR:-/tmp}
+pidfile=$dir/jos-record.pid
+campid=$dir/jos-record.cam
+out=${JOS_RECORD_DIR:-$HOME/Videos}
+state=${XDG_STATE_HOME:-$HOME/.local/state}/just-os/record
+
+running() {
+    [ -f "$pidfile" ] && pid=$(cat "$pidfile") && kill -0 "$pid" 2>/dev/null
+}
+refresh() { pkill -RTMIN+10 waybar; }
+note() { command -v notify-send >/dev/null && notify-send -t 3000 "$@"; }
+
+stop_cam() {
+    [ -f "$campid" ] && kill "$(cat "$campid")" 2>/dev/null
+    rm -f "$campid"
+}
+
+stop() {
+    running || return 1
+    kill -INT "$pid"                  # SIGINT lets the recorder finish the file
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    kill -0 "$pid" 2>/dev/null && kill -KILL "$pid"
+    rm -f "$pidfile"
+    stop_cam
+    refresh
+    note "Recording saved" "$(cat "$dir/jos-record.file" 2>/dev/null)"
+}
+
+# The camera's picture node: /dev/videoN whose sysfs index is 0.
+camera() {
+    for n in /sys/class/video4linux/video*; do
+        [ "$(cat "$n/index" 2>/dev/null)" = 0 ] && echo "/dev/${n##*/}" && return
+    done
+}
+
+# Show the camera in a corner of the recorded area (x y w h, logical pixels):
+# the recorder captures it with the rest of the screen.
+overlay() { # size ax ay aw ah
+    size=$1 ax=$2 ay=$3 aw=$4 ah=$5
+    dev=$(camera)
+    [ -n "$dev" ] || { note "No camera found"; return 1; }
+    case $size in
+    small) h=$((ah * 18 / 100)) ;;
+    large) h=$((ah * 34 / 100)) ;;
+    *) h=$((ah / 4)) ;;
+    esac
+    w=$((h * 8 / 9))
+    x=$((ax + aw - w - 40)) y=$((ay + ah - h - 40))
+    # -x/-y give the window its final size from the start; a camera is slow to
+    # deliver its first picture, and the player resizes the window then.
+    SDL_VIDEO_WAYLAND_WMCLASS=jos-webcam SDL_APP_ID=jos-webcam \
+        ffplay -x $w -y $h -f v4l2 -framerate 30 -i "$dev" -fflags nobuffer -flags low_delay -framedrop \
+        -vf 'crop=ih*8/9:ih' -window_title jos-webcam -noborder -an -loglevel quiet \
+        >/dev/null 2>&1 &
+    echo $! > "$campid"
+    addr=
+    i=0
+    while [ -z "$addr" ] && [ $i -lt 60 ]; do
+        sleep 0.1; i=$((i + 1))
+        addr=$(hyprctl clients -j | jq -r '[.[] | select(.title == "jos-webcam")][0].address // empty')
+    done
+    [ -n "$addr" ] || { stop_cam; note "Camera window did not open"; return 1; }
+    # The player picks its own size to keep the picture's shape: read it back, then
+    # put the window in the corner. Repeat until it stays (it can still be settling).
+    i=0
+    while [ $i -lt 15 ]; do
+        set -- $(hyprctl clients -j | jq -r --arg a "$addr" '.[] | select(.address == $a) | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"')
+        w=$3 h=$4
+        x=$((ax + aw - w - 40)) y=$((ay + ah - h - 40))
+        [ "$1 $2" = "$x $y" ] && break
+        hyprctl dispatch "hl.dsp.window.move({ window = 'address:$addr', x = $x, y = $y })" >/dev/null
+        sleep 0.2; i=$((i + 1))
+    done
+    sleep 0.5                         # let the window settle before the recorder starts
+}
+
+start() {
+    # Saved options, then the command line on top.
+    what=region desktop=1 mic=0 webcam=off countdown=0 cursor=1 region=
+    [ -f "$state" ] && . "$state"
+    for a in "$@"; do
+        case $a in
+        region | screen) what=$a ;;
+        what=* | region=* | desktop=* | mic=* | webcam=* | countdown=* | cursor=*) eval "${a%%=*}=\${a#*=}" ;;
+        esac
+    done
+
+    mkdir -p "$out"
+    file=$out/recording-$(date +%Y%m%d-%H%M%S).mp4
+
+    # Where: slurp prints "X,Y WxH" in logical coordinates; the recorder wants WxH+X+Y.
+    mon=$(hyprctl monitors -j | jq -r '[.[] | select(.focused)][0]')
+    if [ "$what" = screen ]; then
+        target="-w $(echo "$mon" | jq -r .name)"
+        set -- $(echo "$mon" | jq -r '[.x, .y, (.width / .scale | floor), (.height / .scale | floor)] | @tsv')
+        ax=$1 ay=$2 aw=$3 ah=$4
+    else
+        [ -n "$region" ] || region=$(slurp -f '%wx%h+%x+%y') || exit 0
+        target="-w region -region $region"
+        aw=${region%%x*} rest=${region#*x} ah=${rest%%+*} rest=${rest#*+} ax=${rest%%+*} ay=${rest#*+}
+    fi
+
+    if [ "$countdown" = 1 ]; then
+        for n in 3 2 1; do
+            notify-send -t 1100 -h string:x-canonical-private-synchronous:jos-record "Recording in $n"
+            sleep 1
+        done
+    fi
+
+    [ "$webcam" != off ] && overlay "$webcam" "$ax" "$ay" "$aw" "$ah"
+
+    audio=
+    [ "$desktop" = 1 ] && audio=default_output
+    [ "$mic" = 1 ] && audio=${audio:+$audio|}default_input
+    cursor_arg=yes
+    [ "$cursor" = 0 ] && cursor_arg=no
+
+    printf '%s' "$file" > "$dir/jos-record.file"
+    # shellcheck disable=SC2086  # $target is two or four words on purpose
+    setsid gpu-screen-recorder $target ${audio:+-a "$audio"} -cursor "$cursor_arg" \
+        -f 60 -k auto -fallback-cpu-encoding yes -o "$file" >/dev/null 2>&1 &
+    echo $! > "$pidfile"
+
+    # Wait for the file to appear; if the recorder died first, report it.
+    i=0
+    while [ ! -f "$file" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null && [ $i -lt 50 ]; do
+        sleep 0.1; i=$((i + 1))
+    done
+    if ! running; then
+        rm -f "$pidfile"
+        stop_cam
+        note "Recording failed to start"
+        exit 1
+    fi
+    refresh
+    # Hide the dot (and the camera) when the recorder ends for any reason.
+    ( while kill -0 "$(cat "$pidfile" 2>/dev/null)" 2>/dev/null; do sleep 1; done; stop_cam; refresh ) >/dev/null 2>&1 &
+    exit 0
+}
+
+case $1 in
+--status)
+    if running; then
+        printf '{"text":"●","class":"recording","tooltip":"Recording, click to stop"}\n'
+    else
+        printf '{"text":"","class":"idle","tooltip":""}\n'
+    fi
+    exit 0 ;;
+--stop)
+    stop; exit 0 ;;
+go)
+    stop && exit 0
+    sleep 0.3                         # the popup is closing
+    start ;;
+screen | region)
+    stop && exit 0
+    start "$@" ;;
+start)
+    shift
+    stop && exit 0
+    start "$@" ;;
+"")
+    stop && exit 0
+    exec jos-popup jos record ;;
+*)
+    echo "usage: jos-record [go|screen|region|start ...|--stop|--status]" >&2
+    exit 2 ;;
+esac

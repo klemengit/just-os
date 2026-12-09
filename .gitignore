@@ -1,0 +1,7 @@
+dist/
+out/
+work/
+notes/
+CLAUDE.md
+*.comments.json
+*.answers.json

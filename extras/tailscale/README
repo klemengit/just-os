@@ -1,0 +1,1 @@
+Tailscale: the package and its daemon (sign in once with `sudo tailscale up`). Gives `jos tailscale` (the Tailscale tab of the `jos vpn` window) and the shield icon in the bar.

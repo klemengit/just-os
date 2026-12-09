@@ -1,0 +1,3 @@
+Virtual machines: QEMU with virt-manager (libvirt).
+
+Virtual machines: QEMU with virt-manager (libvirt, with dnsmasq for the default NAT network). Setup starts libvirtd and adds you to the libvirt group; log out and in once for the group to apply. Open virt-manager from the launcher.

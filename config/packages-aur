@@ -1,0 +1,8 @@
+# just-os packages from the AUR (one per line; # starts a comment).
+# Install: install/11-aur.sh (built as the desktop user, installed by pacman).
+# AUR helper (jos update runs yay -Sua)
+yay-bin
+# Coding agent
+claude-code
+# Region screenshot (Super+Shift+S)
+omasnap-bin

@@ -1,0 +1,8 @@
+#!/bin/sh
+# jos-run CMD...: start CMD in its own systemd scope in app.slice, so that
+# systemd-oomd can stop this app alone when memory runs out.
+# JOS_RUN_NAME names the scope (default: the command's file name).
+[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" ] || exec "$@"
+name=$(basename -- "${JOS_RUN_NAME:-$1}" | tr -c 'A-Za-z0-9_\n-' '_')
+exec systemd-run --user --scope --slice=app.slice --collect --quiet \
+    --unit="app-$name-$$" -- "$@"

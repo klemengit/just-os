@@ -1,0 +1,105 @@
+// just-os default bar (replaced by updates). Override keys in ~/.config/waybar/config.jsonc.
+{
+  // Light or dark: jos-theme points this link at /usr/share/just-os/themes/<name>.
+  "include": ["~/.local/state/just-os/theme/waybar.jsonc"],
+  "layer": "top",
+  "position": "top",
+  "height": 24,
+  "modules-left": ["hyprland/workspaces"],
+  // Clock centred: one invisible custom/pad right of it for each icon left of it.
+  "modules-center": ["custom/idle", "custom/nightlight", "clock", "custom/pad", "custom/pad"],
+  "modules-right": ["tray", "custom/agents", "custom/vpn", "bluetooth", "network", "wireplumber", "backlight", "custom/recording", "battery"],
+
+  // Global workspaces: every bar shows the same ids, 1-5 always plus any other that exists.
+  // Do not add "active"/"visible"/"empty" keys or format-icons: they replace the label.
+  "hyprland/workspaces": {
+    "all-outputs": true,
+    "format": "{id}",
+    "persistent-workspaces": { "*": [1, 2, 3, 4, 5] }
+  },
+  "clock": { "format": "{:%a %d %b  %H:%M}", "tooltip-format": "{:%A %d %B %Y, week %V}" },
+  "tray": { "spacing": 8 },
+  "bluetooth": {
+    "format": "󰂯",
+    "format-disabled": "󰂲",
+    "format-off": "󰂲",
+    "format-connected": "󰂱",
+    "tooltip-format-connected": "{device_enumerate}",
+    "tooltip-format-enumerate-connected": "{device_alias}",
+    "on-click": "jos-popup bluetui"
+  },
+  "backlight": {
+    "format": "{icon}",
+    "tooltip-format": "Brightness {percent}%",
+    "format-icons": ["󰍹"],
+    "on-click": "jos-popup jos display",
+    "on-scroll-up": "brightnessctl -n2 set 5%+",
+    "on-scroll-down": "brightnessctl -n2 set 5%-"
+  },
+  "network": {
+    "format-wifi": "󰖩",
+    "format-ethernet": "󰈀",
+    "format-disconnected": "󰖪",
+    "tooltip-format": "{essid}  {signalStrength}%  {ipaddr}",
+    "on-click": "jos-popup jos wifi"
+  },
+  "wireplumber": {
+    "format": "{icon}",
+    "tooltip-format": "Volume {volume}%",
+    "format-muted": "󰝟",
+    "format-icons": ["󰕿", "󰖀", "󰕾"],
+    "on-click": "jos-popup jos audio",
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+  },
+  "custom/recording": {
+    "exec": "jos-record --status",
+    "return-type": "json",
+    "interval": "once",
+    "signal": 10,
+    "on-click": "jos-record --stop"
+  },
+  // An invisible icon, as wide as one bar icon; see style.css (keeps the clock centred).
+  "custom/pad": { "format": "󰅶", "tooltip": false },
+  "custom/idle": {
+    "exec": "jos-idle --status",
+    "return-type": "json",
+    "interval": "once",
+    "signal": 11,
+    "on-click": "jos-idle"
+  },
+  "custom/nightlight": {
+    "exec": "jos-nightlight --status",
+    "return-type": "json",
+    "interval": "once",
+    "signal": 9,
+    "on-click": "jos-nightlight"
+  },
+  // Shown only while a USB drive is plugged in; udev sends signal 12 (install/70-drives.sh).
+  "custom/drives": {
+    "exec": "jos drives --status --keep-space",
+    "return-type": "json",
+    "interval": "once",
+    "signal": 12,
+    "on-click": "jos-popup jos drives"
+  },
+  "custom/agents": {
+    "exec": "jos agents --status",
+    "return-type": "json",
+    "interval": 180,
+    "on-click": "jos-popup jos agents"
+  },
+  "custom/vpn": {
+    "exec": "jos vpn --status",
+    "return-type": "json",
+    "interval": 5,
+    "on-click": "jos-popup jos vpn"
+  },
+  "battery": {
+    "states": { "warning": 20, "critical": 10 },
+    "format": "{icon}",
+    "tooltip-format": "{capacity}%  {timeTo}",
+    "format-charging": "󰂄",
+    "format-icons": ["󰂎", "󰁻", "󰁽", "󰁿", "󰂁", "󰁹"],
+    "on-click": "jos-popup jos power"
+  }
+}

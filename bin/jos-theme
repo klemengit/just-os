@@ -1,0 +1,35 @@
+#!/bin/sh
+# jos-theme: switch between the dark (Tokyo Night) and light (Tokyo Night Day) theme.
+#   jos-theme [light|dark|toggle]   no argument = toggle
+#   jos-theme init                  choose dark if nothing is chosen yet (Hyprland start)
+# The choice is the symlink ~/.local/state/just-os/theme -> /usr/share/just-os/themes/NAME
+# (state, not config). foot, fuzzel, waybar, hyprlock, Hyprland, bash and jos read files
+# from it; running terminals, the bar, borders and GTK apps switch at once.
+themes=/usr/share/just-os/themes
+link=${XDG_STATE_HOME:-$HOME/.local/state}/just-os/theme
+cur=$(readlink "$link")
+cur=${cur##*/}
+
+case ${1:-toggle} in
+init) [ -e "$link" ] && exit 0; new=dark ;;
+light | dark) new=$1 ;;
+toggle) [ "$cur" = light ] && new=dark || new=light ;;
+*) echo "usage: jos-theme [light|dark|toggle|init]" >&2; exit 2 ;;
+esac
+[ -d "$themes/$new" ] || { echo "jos-theme: no theme $themes/$new" >&2; exit 1; }
+mkdir -p "${link%/*}"
+ln -sfn "$themes/$new" "$link"
+[ "$1" = init ] && exit 0
+
+# Terminals: SIGUSR1 = [colors-dark], SIGUSR2 = [colors-light]
+[ $new = light ] && sig=USR2 || sig=USR1
+pkill -$sig -x foot
+# Bar: SIGUSR2 reloads config (the "light" class) and style
+pkill -USR2 -x waybar
+hyprctl eval "dofile('$link/hypr.lua')" >/dev/null 2>&1
+# GTK apps and browsers (through xdg-desktop-portal)
+if [ $new = light ]; then scheme=prefer-light gtk=Adwaita; else scheme=prefer-dark gtk=Adwaita-dark; fi
+gsettings set org.gnome.desktop.interface color-scheme $scheme
+gsettings set org.gnome.desktop.interface gtk-theme $gtk
+command -v notify-send >/dev/null && notify-send -t 2000 "Theme: $new"
+exit 0

@@ -1,0 +1,87 @@
+#!/bin/sh
+# Make the just-os install ISO: the Arch live system (archiso's releng
+# profile) with this repo and dist/ in /root/just-os, and the wizard (jos
+# install) starting by itself on the first console. Run it as root (mkarchiso
+# needs root) on Arch with archiso installed, after install/make-dist:
+#   sudo sh install/make-iso
+# Writes out/just-os-YYYY.MM.DD-x86_64.iso. Only the files in git (as they are
+# in the working tree, without .git) and the files listed in dist/MANIFEST go
+# on the ISO; dist/ is checked against MANIFEST first. The build downloads the
+# live system's packages and needs about 4 GB in the work directory
+# (JOS_ISO_WORK, default work/ in the repo, removed at the end); JOS_ISO_OUT
+# changes out/. The ISO boots in UEFI mode only, like the install it makes.
+set -eu
+src=$(cd "$(dirname "$0")/.." && pwd)
+out=${JOS_ISO_OUT:-$src/out}
+work=${JOS_ISO_WORK:-$src/work}
+releng=/usr/share/archiso/configs/releng
+die() { printf 'make-iso: %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "run it as root (mkarchiso needs root): sudo sh install/make-iso"
+command -v mkarchiso >/dev/null || die "archiso is not installed: pacman -S archiso"
+[ -d "$releng" ] || die "no $releng (archiso is not installed?)"
+git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || die "$src is not a git checkout"
+[ -f "$src/dist/MANIFEST" ] || die "no dist/: run sh install/make-dist first"
+
+# ---- dist/ ------------------------------------------------------------------
+echo "==> Checking dist/ against dist/MANIFEST"
+(cd "$src/dist" && awk '{print $1 "  " $2}' MANIFEST | sha256sum -c --quiet -) ||
+    die "dist/ does not match dist/MANIFEST: run sh install/make-dist again"
+
+# ---- profile ----------------------------------------------------------------
+echo "==> Profile (releng) in $work"
+rm -rf "$work"
+mkdir -p "$work" "$out"
+profile=$work/profile
+cp -r "$releng" "$profile"
+air=$profile/airootfs
+
+# the repo, without .git, and dist/
+mkdir -p "$air/root/just-os/dist"
+git -C "$src" ls-files -z | (cd "$src" && tar --null -T - -cf -) | tar -C "$air/root/just-os" -xf -
+for f in MANIFEST $(awk '{print $2}' "$src/dist/MANIFEST"); do
+    cp "$src/dist/$f" "$air/root/just-os/dist/"
+done
+mkdir -p "$air/usr/local/bin"
+ln -sf /root/just-os/dist/jos "$air/usr/local/bin/jos"
+
+# mkarchiso copies airootfs without the file modes: give back the executable
+# bits git knows, and the ISO its name. Later lines win, so append.
+{
+    echo
+    echo '# just-os'
+    echo 'iso_name="just-os"'
+    echo 'iso_label="JUST_OS_${iso_label#ARCH_}"'
+    echo 'iso_publisher="just-os"'
+    echo 'iso_application="just-os install"'
+    echo "bootmodes=('uefi.systemd-boot')"
+    echo 'file_permissions+=('
+    echo '  ["/root/just-os/dist/jos"]="0:0:755"'
+    git -C "$src" ls-files -s | awk -F '\t' 'split($1, a, " ") && a[1] == "100755" {
+        printf "  [\"/root/just-os/%s\"]=\"0:0:755\"\n", $2 }'
+    echo ')'
+} >> "$profile/profiledef.sh"
+
+# boot menu: our name, a short wait
+sed -i 's/Arch Linux install medium/just-os install/' "$profile"/efiboot/loader/entries/*.conf
+sed -i 's/^timeout .*/timeout 3/' "$profile/efiboot/loader/loader.conf"
+
+# Our welcome instead of the Arch one (shown at every login). root logs in
+# by itself on tty1 (releng); start the wizard there. When it ends, the shell
+# stays, without zsh's line about how long the wizard ran.
+echo "just-os installer. To start it again, type: jos install" > "$air/etc/motd"
+cat >> "$air/root/.zlogin" <<'EOF'
+
+# just-os: start the installer on the first console
+unset REPORTTIME
+[[ $(tty) == /dev/tty1 ]] && jos install
+EOF
+
+# ---- build ------------------------------------------------------------------
+echo "==> Building the ISO (mkarchiso, a few minutes)"
+nice -n 10 mkarchiso -w "$work/build" -o "$out" "$profile"
+rm -rf "$work"
+
+iso=$(ls -t "$out"/just-os-*-x86_64.iso | head -n 1)
+[ -z "${SUDO_USER:-}" ] || chown "$SUDO_USER:" "$iso"
+echo "==> $iso ($(du -h "$iso" | cut -f1))"

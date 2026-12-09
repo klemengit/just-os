@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=just-os
+Description=just-os: dark screen with a password box for the disk.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/just-os
+ScriptFile=/usr/share/plymouth/themes/just-os/just-os.script
+ConsoleLogBackgroundColor=0x1a1b26

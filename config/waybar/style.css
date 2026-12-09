@@ -1,0 +1,40 @@
+/* just-os default bar (replaced by updates), Tokyo Night colours. Override in ~/.config/waybar/style.css */
+/* Light theme rules; they only apply when jos-theme has set the class "light". */
+@import url("../themes/light/waybar.css");
+* { font-family: "JetBrainsMono Nerd Font"; font-size: 12px; min-height: 0; border: none; border-radius: 0; }
+window#waybar { background: #1a1b26; color: #c0caf5; }
+#workspaces button { padding: 0 8px; margin: 2px 1px; color: #c0caf5; background: transparent; border-bottom: 2px solid transparent; }
+#workspaces button.empty { color: #565f89; }
+/* Shown on another monitor: dim underline. Shown on this bar's monitor: bright underline.
+   Focused (only on its own monitor's bar): filled square. */
+#workspaces button.visible { border-bottom: 2px solid #565f89; }
+#workspaces button.visible.hosting-monitor { border-bottom: 2px solid #7aa2f7; }
+#workspaces button.active.hosting-monitor { background: #7aa2f7; color: #1a1b26; font-weight: bold; border-radius: 6px; border-bottom: 2px solid transparent; }
+#workspaces button.urgent { color: #f7768e; }
+#clock, #tray, #bluetooth, #backlight, #network, #wireplumber, #battery { padding: 0 10px; }
+#battery.warning { color: #e0af68; }
+#battery.critical { color: #f7768e; }
+#wireplumber.muted, #network.disconnected { color: #565f89; }
+#custom-nightlight { padding: 0 10px; }
+#custom-nightlight.off { color: #565f89; }
+#custom-nightlight.on { color: #c0caf5; }
+#custom-recording { padding: 0 10px; color: #f7768e; }
+#custom-idle { padding: 0 10px; color: #c0caf5; }
+#custom-idle.off { color: #565f89; }
+#custom-agents { padding: 0 10px; }
+#custom-agents.none { color: #565f89; }
+#custom-agents.warn { color: #e0af68; }
+#custom-agents.crit { color: #f7768e; }
+#custom-vpn { padding: 0 10px; }
+#custom-vpn.off { color: #565f89; }
+#custom-vpn.on { color: #9ece6a; }
+#custom-vpn.connecting { color: #e0af68; }
+#custom-vpn.error { color: #f7768e; }
+
+#custom-drives { padding: 0 10px; }
+/* custom/drives with --keep-space: an invisible icon while no drive is plugged in. */
+#custom-drives.none { color: transparent; }
+
+/* custom/pad is an invisible icon, as wide as one bar icon. Keep the clock centred:
+   for each icon left of the clock, put one "custom/pad" right of it. */
+#custom-pad { padding: 0 10px; color: transparent; }

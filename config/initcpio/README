@@ -1,0 +1,7 @@
+sd-btrfs-overlayfs: initramfs hook that boots a read-only btrfs snapshot with a
+RAM overlay on top, so a snapshot picked in the Limine menu starts normally.
+Does nothing on a normal boot. The three files are copied from
+limine-entry-tool (https://gitlab.com/Zesko/limine-entry-tool, GPL-3.0).
+remount-fs-overlay.conf (ours) skips systemd-remount-fs on a snapshot boot,
+where remounting / with the btrfs options from fstab fails on the overlay.
+install/00-files.sh puts them in place; jos-install adds the hook to HOOKS.

@@ -1,0 +1,123 @@
+# just-os boot screen: Tokyo Night background, "just-os", and a password box
+# when the disk asks for its password. After the password: three dots that
+# light up in turn until the desktop starts.
+
+Window.SetBackgroundTopColor(0.102, 0.106, 0.149);    # #1a1b26
+Window.SetBackgroundBottomColor(0.102, 0.106, 0.149);
+
+# Larger on high resolution screens
+global.k = 1;
+if (Window.GetHeight() > 1500) global.k = 2;
+
+fun text(s, r, g, b, size) {
+  return Image.Text(s, r, g, b, 1, "Sans " + size * global.k);
+}
+
+title.image = text("just-os", 0.753, 0.792, 0.961, 26);     # #c0caf5
+title.sprite = Sprite(title.image);
+
+entry.image = Image("entry.png");
+bullet.image = Image("bullet.png");
+if (global.k > 1) {
+  entry.image = entry.image.Scale(entry.image.GetWidth() * 2, entry.image.GetHeight() * 2);
+  bullet.image = bullet.image.Scale(bullet.image.GetWidth() * 2, bullet.image.GetHeight() * 2);
+}
+entry.sprite = Sprite(entry.image);
+entry.sprite.SetOpacity(0);
+prompt.sprite = Sprite();
+message.sprite = Sprite();
+
+# the bullets that fit in the box, made once, shown as the password grows
+global.pad = 16 * global.k;
+global.step = bullet.image.GetWidth() + 6 * global.k;
+global.nbullets = Math.Int((entry.image.GetWidth() - 2 * global.pad) / global.step);
+for (i = 0; i < global.nbullets; i++) {
+  dots[i].sprite = Sprite(bullet.image);
+  dots[i].sprite.SetOpacity(0);
+}
+
+fun layout() {
+  cx = Window.GetX() + Window.GetWidth() / 2;
+  cy = Window.GetY() + Window.GetHeight() / 2;
+  title.sprite.SetPosition(cx - title.image.GetWidth() / 2, cy - 130 * global.k, 1);
+  entry.x = cx - entry.image.GetWidth() / 2;
+  entry.y = cy - entry.image.GetHeight() / 2;
+  entry.sprite.SetPosition(entry.x, entry.y, 2);
+  for (i = 0; i < global.nbullets; i++)
+    dots[i].sprite.SetPosition(entry.x + global.pad + i * global.step,
+      entry.y + entry.image.GetHeight() / 2 - bullet.image.GetHeight() / 2, 3);
+  for (i = 0; i < 3; i++)
+    load[i].sprite.SetPosition(cx + (i - 1) * 3 * global.step - bullet.image.GetWidth() / 2,
+      cy - bullet.image.GetHeight() / 2, 3);
+  global.cx = cx;
+  global.cy = cy;
+}
+
+# loading dots, shown after the password was entered
+for (i = 0; i < 3; i++) {
+  load[i].sprite = Sprite(bullet.image);
+  load[i].sprite.SetOpacity(0);
+}
+global.asked = 0;
+global.loading = 0;
+global.frame = 0;
+
+layout();
+
+fun show_bullets(n) {
+  for (i = 0; i < global.nbullets; i++) {
+    if (i < n) dots[i].sprite.SetOpacity(1);
+    else dots[i].sprite.SetOpacity(0);
+  }
+}
+
+fun display_normal_callback() {
+  entry.sprite.SetOpacity(0);
+  prompt.sprite.SetOpacity(0);
+  show_bullets(0);
+  if (global.asked) global.loading = 1;
+}
+
+fun display_password_callback(p, n) {
+  global.asked = 1;
+  global.loading = 0;
+  for (i = 0; i < 3; i++) load[i].sprite.SetOpacity(0);
+  entry.sprite.SetOpacity(1);
+  prompt.image = text("Password", 0.337, 0.373, 0.537, 12);  # #565f89
+  prompt.sprite.SetImage(prompt.image);
+  prompt.sprite.SetPosition(global.cx - prompt.image.GetWidth() / 2,
+    entry.y - prompt.image.GetHeight() - 10 * global.k, 2);
+  prompt.sprite.SetOpacity(1);
+  show_bullets(n);
+}
+
+fun display_message_callback(s) {
+  message.image = text(s, 0.969, 0.463, 0.557, 12);  # #f7768e
+  message.sprite.SetImage(message.image);
+  message.sprite.SetPosition(global.cx - message.image.GetWidth() / 2,
+    global.cy + 50 * global.k, 2);
+  message.sprite.SetOpacity(1);
+}
+
+fun hide_message_callback(s) {
+  message.sprite.SetOpacity(0);
+}
+
+fun refresh_callback() {
+  # a display that shows up later makes the window bigger: centre again
+  if (Window.GetX() + Window.GetWidth() / 2 != global.cx || Window.GetY() + Window.GetHeight() / 2 != global.cy) layout();
+  if (global.loading) {
+    global.frame++;
+    lit = Math.Int(global.frame / 15) % 3;   # about 0.3 s per dot at 50 frames/s
+    for (i = 0; i < 3; i++) {
+      if (i == lit) load[i].sprite.SetOpacity(1);
+      else load[i].sprite.SetOpacity(0.25);
+    }
+  }
+}
+
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+Plymouth.SetDisplayMessageFunction(display_message_callback);
+Plymouth.SetHideMessageFunction(hide_message_callback);
+Plymouth.SetRefreshFunction(refresh_callback);

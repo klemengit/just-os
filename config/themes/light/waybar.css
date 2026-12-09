@@ -1,0 +1,25 @@
+/* Tokyo Night Day bar. Only active when the bar has the class "light" (set by
+   themes/light/waybar.jsonc). Dim items use #68709a, not the paler #8990b3,
+   so they stay readable on a projector. */
+window#waybar.light { background: #e1e2e7; color: #3760bf; }
+window#waybar.light #workspaces button { color: #3760bf; }
+window#waybar.light #workspaces button.empty { color: #68709a; }
+window#waybar.light #workspaces button.visible { border-bottom: 2px solid #8990b3; }
+window#waybar.light #workspaces button.visible.hosting-monitor { border-bottom: 2px solid #2e7de9; }
+window#waybar.light #workspaces button.active.hosting-monitor { background: #3760bf; color: #e1e2e7; border-bottom: 2px solid transparent; }
+window#waybar.light #workspaces button.urgent { color: #c64343; }
+window#waybar.light #battery.warning { color: #b15c00; }
+window#waybar.light #battery.critical { color: #c64343; }
+window#waybar.light #wireplumber.muted, window#waybar.light #network.disconnected { color: #68709a; }
+window#waybar.light #custom-nightlight.off { color: #68709a; }
+window#waybar.light #custom-nightlight.on { color: #3760bf; }
+window#waybar.light #custom-recording { color: #c64343; }
+window#waybar.light #custom-idle { color: #3760bf; }
+window#waybar.light #custom-idle.off { color: #68709a; }
+window#waybar.light #custom-agents.none { color: #68709a; }
+window#waybar.light #custom-agents.warn { color: #b15c00; }
+window#waybar.light #custom-agents.crit { color: #c64343; }
+window#waybar.light #custom-vpn.off { color: #68709a; }
+window#waybar.light #custom-vpn.on { color: #587539; }
+window#waybar.light #custom-vpn.connecting { color: #b15c00; }
+window#waybar.light #custom-vpn.error { color: #c64343; }

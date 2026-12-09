@@ -1,0 +1,26 @@
+#!/bin/sh
+# jos-mirror: toggle mirroring. Mirror on: the laptop screen is shown on every
+# external monitor. Mirror off: the saved layout (monitors.lua, written by
+# jos display) comes back through a config reload.
+mons=$(hyprctl monitors all -j) || exit 1
+say() { command -v notify-send >/dev/null && notify-send -t 3000 "$1"; echo "$1"; }
+
+internal=$(printf '%s' "$mons" | jq -r '[.[] | select(.name | test("^(eDP|LVDS|DSI)"))][0].name // empty')
+ext=$(printf '%s' "$mons" | jq -r '.[] | select((.name | test("^(eDP|LVDS|DSI)") | not) and (.disabled | not)) | .name')
+
+if [ -z "$ext" ]; then say "No external monitor"; exit 1; fi
+
+if printf '%s' "$mons" | jq -e 'any(.[]; .mirrorOf != "none" and (.disabled | not))' >/dev/null; then
+    hyprctl reload >/dev/null
+    say "Mirror off"
+    exit 0
+fi
+
+# Mirroring needs the laptop screen to be on.
+if [ "$(printf '%s' "$mons" | jq -r --arg n "$internal" '.[] | select(.name == $n) | .disabled')" = true ]; then
+    say "Laptop screen is off, turn it on first"; exit 1
+fi
+for m in $ext; do
+    hyprctl eval "hl.monitor({ output = '$m', mode = 'preferred', position = 'auto', scale = 1, mirror = '$internal' })" >/dev/null
+done
+say "Mirror on: $internal on $(echo $ext)"

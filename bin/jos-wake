@@ -1,0 +1,9 @@
+#!/bin/sh
+# jos-wake: hypridle's after_sleep_cmd. After resume Hyprland does not redraw
+# the lock screen until a key is pressed; turning the screen off and on forces
+# a fresh frame. Then the "Waking up" sign goes away: ready to type.
+hyprctl dispatch 'hl.dsp.dpms({action = "off"})' >/dev/null
+sleep 0.2
+hyprctl dispatch 'hl.dsp.dpms({action = "on"})' >/dev/null
+sleep 0.3
+rm -f "$XDG_RUNTIME_DIR/jos-lock-waking"

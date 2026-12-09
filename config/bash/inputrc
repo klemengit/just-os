@@ -1,0 +1,31 @@
+set meta-flag on
+set input-meta on
+set output-meta on
+set convert-meta off
+set completion-ignore-case on
+set completion-prefix-display-length 2
+set show-all-if-ambiguous on
+set show-all-if-unmodified on
+
+# Arrow keys match what you've typed so far against your command history
+"\e[A": history-search-backward
+"\e[B": history-search-forward
+"\e[C": forward-char
+"\e[D": backward-char
+
+# Add a trailing slash when completing symlinks to directories
+set mark-symlinked-directories on
+# Do not complete hidden files unless the pattern starts with a dot
+set match-hidden-files off
+set page-completions off
+set completion-query-items 200
+# Show file type marks when completing, like `ls -F`
+set visible-stats on
+# Complete using the text after the cursor too
+set skip-completed-text on
+set colored-stats on
+
+# Tab and Shift+Tab cycle through the candidates
+TAB: menu-complete
+"\e[Z": menu-complete-backward
+set menu-complete-display-prefix on

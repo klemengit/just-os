@@ -1,0 +1,88 @@
+#!/bin/sh
+# jos-launch: one searchable list of actions and apps (Super+Space).
+# Actions come from jos-actions, with the key that runs the same command; apps
+# from the .desktop files (NoDisplay/Hidden skipped, first XDG dir wins, as in
+# fuzzel drun). Apps start by running their Exec line (field codes removed).
+# JOS_LAUNCH_DEBUG=1 prints the time spent before fuzzel starts.
+
+[ -n "$JOS_LAUNCH_DEBUG" ] && t0=$(date +%s%N)
+tab=$(printf '\t')
+rt=${XDG_RUNTIME_DIR:-/tmp}
+tmp=$rt/jos-launch.$$
+trap 'rm -f "$tmp".*' EXIT
+
+# The bind list only changes when the Hyprland config does, so keep it until then.
+cache=$rt/jos-binds.cache
+hypr=/usr/share/just-os/hypr
+user=${XDG_CONFIG_HOME:-$HOME/.config}/hypr/user.lua
+extras=$HOME/.local/state/just-os/extras  # extras add binds
+if [ -s "$cache" ] && [ "$cache" -nt "$hypr/hyprland.lua" ] && [ "$cache" -nt "$hypr/jos-binds.lua" ] \
+    && { [ ! -e "$user" ] || [ "$cache" -nt "$user" ]; } \
+    && { [ ! -e "$extras" ] || [ "$cache" -nt "$extras" ]; }; then
+    cp "$cache" "$tmp.binds"
+else
+    { jos-keybindings --raw > "$tmp.binds" 2>/dev/null && [ -s "$tmp.binds" ] && cp "$tmp.binds" "$cache"; } &
+fi
+jos-actions > "$tmp.actions" &
+
+# All .desktop files, highest priority directory first.
+set --
+IFS=:
+for d in "${XDG_DATA_HOME:-$HOME/.local/share}" ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do
+    set -- "$@" "$d"/applications/*.desktop
+done
+unset IFS
+files=$(ls -d "$@" 2>/dev/null)
+wait
+
+# Line = group, sort key, display, icon, kind, command (tab separated).
+# kind a = action, d = app.
+# shellcheck disable=SC2086
+awk -F'\t' -v binds="$tmp.binds" -v actions="$tmp.actions" '
+    function flush() {
+        if (id != "" && !(id in seen)) {
+            seen[id] = 1
+            if (name != "" && exec != "" && type == "Application" && !nodisplay && !hidden) {
+                gsub(/%%/, "\001", exec); gsub(/%[a-zA-Z]/, "", exec); gsub(/\001/, "%", exec)
+                sub(/[ ]+$/, "", exec)
+                if (terminal) exec = "foot -e " exec
+                printf "1\t%s\t%s\t%s\ta\t%s\n", tolower(name), name, icon, exec
+            }
+        }
+        id = ""; name = exec = icon = type = ""; nodisplay = hidden = terminal = 0; inentry = 0
+    }
+    FILENAME == binds { if (!($3 in key)) key[$3] = $2; next }
+    FILENAME == actions {
+        n++
+        k = ($3 in key) ? key[$3] : ""
+        line = sprintf("%s  %-22s %s", $2, $1, k); sub(/ +$/, "", line)
+        printf "0\t%03d\t%s\t\ta\t%s\n", n, line, $3
+        next
+    }
+    FNR == 1 { flush(); id = FILENAME; sub(/.*\//, "", id) }
+    /^\[/ { inentry = ($0 == "[Desktop Entry]"); next }
+    !inentry { next }
+    /^Name=/    && name == "" { name = substr($0, 6); next }
+    /^Exec=/    { exec = substr($0, 6); next }
+    /^Icon=/    { icon = substr($0, 6); next }
+    /^Type=/    { type = substr($0, 6); next }
+    /^NoDisplay=true/ { nodisplay = 1; next }
+    /^Hidden=true/    { hidden = 1; next }
+    /^Terminal=true/  { terminal = 1; next }
+    END { flush() }
+' "$tmp.binds" "$tmp.actions" $files 2>/dev/null |
+    LC_ALL=C sort -t "$tab" -k1,1 -k2,2 | cut -f3- > "$tmp.list"
+# list line = display, icon, kind, command
+
+[ -n "$JOS_LAUNCH_DEBUG" ] && echo "before fuzzel: $(( ($(date +%s%N) - t0) / 1000000 )) ms" >&2
+
+sel=$(awk -F'\t' '{ if ($2 != "") printf "%s\001icon\002%s\n", $1, $2; else print $1 }' "$tmp.list" |
+    tr '\001\002' '\000\037' |
+    fuzzel --dmenu --prompt '󰍉  ' --lines 12 --width 50) || exit 0
+[ -n "$sel" ] || exit 0
+
+cmd=$(awk -F'\t' -v s="$sel" '$1 == s { print $4; exit }' "$tmp.list")
+[ -n "$cmd" ] || exit 0
+# Own scope, so systemd-oomd can stop this app alone (jos-run).
+export JOS_RUN_NAME="${cmd%% *}"
+exec setsid jos-run sh -c "$cmd" >/dev/null 2>&1

@@ -1,0 +1,34 @@
+# just-os actions: name <TAB> Nerd Font icon <TAB> command <TAB> category
+# Read by jos-launch (Super+Space) and jos-menu (Super+Alt+Space).
+# Your own lines go in ~/.config/just-os/actions.tsv (same name overrides, new names are added).
+# A category with one action is run directly from jos-menu. A key shown next to an action
+# comes from the Hyprland bind that runs the same command.
+Wi-Fi	󰖩	jos-popup jos wifi	Setup
+Bluetooth	󰂯	jos-popup bluetui	Setup
+Audio	󰕾	jos-popup jos audio	Setup
+Display layout	󰍹	jos-popup jos display	Setup
+Power	󰁹	jos-popup jos power	Setup
+Agents	󱚣	jos-popup jos agents	Setup
+USB drives	󰕓	jos-popup jos drives	Setup
+Printers	󰐪	lpstat -r >/dev/null; xdg-open http://localhost:631	Setup
+Nightlight	󰖔	jos-nightlight	Toggle
+Screen lock pause	󰅶	jos-idle	Toggle
+Light/dark theme	󰔎	jos-theme	Toggle
+Mirror displays	󰍺	jos-mirror	Toggle
+Laptop screen on/off	󰌢	jos-laptop-screen	Toggle
+Screenshot	󰹑	omasnap --capture-region	Capture
+Record screen…	󰻃	jos-record	Capture
+Clipboard history	󰅌	jos-clipboard	Capture
+Install package	󰏖	jos-popup jos-menu --job install	Install
+Install AUR package	󰣇	jos-popup jos-menu --job aur	Install
+Remove package	󰆴	jos-popup jos-menu --job remove	Install
+Update system	󰚰	foot --app-id=jos-update -e jos update --wait	Update
+Lock	󰌾	loginctl lock-session	System
+Suspend	󰒲	systemctl suspend	System
+Restart	󰜉	jos-menu --confirm Restart systemctl reboot	System
+Shut down	󰐥	jos-menu --confirm 'Shut down' systemctl poweroff	System
+Log out	󰍃	jos-menu --confirm 'Log out' hyprctl dispatch 'hl.dsp.exit()'	System
+Keybindings	󰌌	jos-keybindings	Help
+Extras	󰐱	jos-popup jos extras	Setup
+Edit bar layout	󰕮	jos-bar-edit	Setup
+Background	󰸉	jos-bg	Setup

@@ -1,0 +1,7 @@
+# just-os login-shell defaults (replaced by updates). ~/.bash_profile only sources this.
+[[ -f ~/.bashrc ]] && . ~/.bashrc
+
+# Start Hyprland on tty1 after autologin
+if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then
+    exec start-hyprland
+fi

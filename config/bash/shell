@@ -1,0 +1,35 @@
+# History, completion, environment. Sourced by rc.
+HISTSIZE=50000
+HISTFILESIZE=100000
+HISTCONTROL=ignoreboth:erasedups
+shopt -s histappend checkwinsize
+
+export EDITOR=nvim VISUAL=nvim SUDO_EDITOR=nvim
+export BAT_THEME=ansi   # ANSI colours follow the terminal's light or dark palette
+# Theme extras for new shells (fzf colours in the light theme), set by jos-theme
+_jos_theme=${XDG_STATE_HOME:-$HOME/.local/state}/just-os/theme/bash
+[[ -f $_jos_theme ]] && source "$_jos_theme"
+unset _jos_theme
+if command -v bat >/dev/null; then
+    export MANROFFOPT="-c"
+    export MANPAGER="sh -c 'col -bx | bat -l man -p'"
+fi
+
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$PATH:$HOME/.local/bin" ;;
+esac
+
+bind -f "$_jos_bash/inputrc"
+
+# bash-completion is loaded on the first Tab, not at start (saves ms per shell)
+if [[ ! -v BASH_COMPLETION_VERSINFO && -f /usr/share/bash-completion/bash_completion ]]; then
+    _jos_lazy_completion() {
+        complete -r -D 2>/dev/null
+        unset -f _jos_lazy_completion
+        source /usr/share/bash-completion/bash_completion
+        declare -F _completion_loader >/dev/null && _completion_loader "$1"
+        return 124
+    }
+    complete -D -F _jos_lazy_completion
+fi

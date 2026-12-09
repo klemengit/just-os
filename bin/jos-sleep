@@ -1,0 +1,9 @@
+#!/bin/sh
+# jos-sleep: hypridle's before_sleep_cmd. Locks the screen with a "Waking up"
+# sign and waits until the lock screen has drawn it, so that is what shows
+# while the laptop wakes (the BIOS takes several seconds; keys typed then are lost).
+echo waking > "$XDG_RUNTIME_DIR/jos-lock-waking"
+loginctl lock-session
+i=0
+while [ $i -lt 20 ] && ! pidof hyprlock >/dev/null; do sleep 0.1; i=$((i+1)); done
+sleep 0.6   # time for the sign to be drawn

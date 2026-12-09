@@ -1,0 +1,40 @@
+#!/bin/sh
+# jos-nightlight: toggle a warm screen (hyprsunset at 4000 K).
+# jos-nightlight --status: print Waybar JSON for the bar icon.
+ON=4000
+# The reply is a bare number; anything else (no hyprsunset running) counts as off.
+temp() { hyprctl hyprsunset temperature 2>/dev/null | grep -x '[0-9]\+'; }
+
+if [ "$1" = --status ]; then
+    t=$(temp)
+    if [ -n "$t" ] && [ "$t" -lt 6000 ]; then
+        printf '{"text":"󰖔","class":"on","tooltip":"Nightlight on, %s K"}\n' "$t"
+    else
+        printf '{"text":"󰖔","class":"off","tooltip":"Nightlight off"}\n'
+    fi
+    exit 0
+fi
+
+starting=false
+if ! pgrep -x hyprsunset >/dev/null; then
+    setsid hyprsunset >/dev/null 2>&1 &
+    starting=true
+fi
+
+t=$(temp)
+if [ -n "$t" ] && [ "$t" -lt 6000 ]; then target=6500; else target=$ON; fi
+
+# A hyprsunset that is still starting applies its default at the end of its
+# start, so send the value again until it holds.
+i=0
+while [ $i -lt 10 ]; do
+    hyprctl hyprsunset temperature $target >/dev/null 2>&1
+    [ $starting = false ] && [ "$(temp)" = $target ] && break
+    sleep 0.2
+    [ "$(temp)" = $target ] && break
+    i=$((i + 1))
+done
+# Even 6500 K tints a little; off means the identity matrix.
+[ $target = 6500 ] && hyprctl hyprsunset identity >/dev/null 2>&1
+pkill -RTMIN+9 waybar
+exit 0

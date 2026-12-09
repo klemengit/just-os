@@ -1,0 +1,9 @@
+# Work VPN: openconnect is the tunnel; gpconnect (setup/10-gpconnect.sh) does the
+# GlobalProtect SAML login. Its embedded login window needs WebKit through
+# python-gobject; --remember keeps the password in the keyring.
+openconnect
+python-requests
+python-cryptography
+python-gobject
+webkit2gtk-4.1
+python-keyring

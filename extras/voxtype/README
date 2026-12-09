@@ -1,0 +1,3 @@
+Voxtype: push-to-talk voice dictation (AUR). Needs a model download.
+
+Voxtype: push-to-talk voice dictation, types what you say into the focused window (from the AUR, voxtype-bin). No hotkey is set. After switching it on, download a speech model once with `voxtype setup model`, check with `voxtype doctor`, then run `voxtype setup systemd` to start the daemon with your session. Dictation to Wayland windows uses wtype (included).

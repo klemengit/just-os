@@ -1,0 +1,59 @@
+# Prompt, zoxide, fzf, window title. Sourced by rc.
+
+# Tool init scripts are slow to generate, so keep them in a cache file and
+# regenerate only when the tool (or the given config file) is newer than it.
+# starship's init forks `starship time` twice per prompt and `prompt --continuation`
+# at start; use bash's own clock and a fixed PS2 instead (saves about 15 ms at start).
+_jos_starship_fix() {
+    local bin=$1 out=$2 ps2
+    out=${out//"STARSHIP_START_TIME=\$($bin time)"/"_jos_now STARSHIP_START_TIME"}
+    out=${out//"STARSHIP_END_TIME=\$($bin time)"/"_jos_now STARSHIP_END_TIME"}
+    out=${out//'if [[ "${PS0-}" != *"starship_preexec_ps0"* ]]; then'/'if [[ "${PS0-}" != *"STARSHIP_START_TIME"* ]]; then'}
+    out=${out//'STARSHIP_START_TIME="$(starship_preexec_ps0)"'/'STARSHIP_START_TIME=${EPOCHREALTIME/[.,]/},STARSHIP_START_TIME/=1000'}
+    if ps2=$(STARSHIP_SHELL=bash "$bin" prompt --continuation 2>/dev/null); then
+        printf -v ps2 'PS2=%q' "$ps2"
+        out=${out//"PS2=\"\$($bin prompt --continuation)\""/"$ps2"}
+    fi
+    printf '%s\n' "$out"
+}
+_jos_now() { local t=${EPOCHREALTIME/[.,]/}; printf -v "$1" %s "${t%???}"; }
+
+_jos_cached_init() {
+    local name=$1 bin=$2 dep=$3; shift 3
+    local dir=${XDG_CACHE_HOME:-$HOME/.cache}/just-os/bash
+    local cache=$dir/$name.bash
+    if [[ ! -s $cache || $bin -nt $cache || ( -n $dep && $dep -nt $cache ) ]]; then
+        local out
+        out=$("$bin" "$@" 2>/dev/null) && [[ -n $out ]] || return
+        [[ $name == starship ]] && out=$(_jos_starship_fix "$bin" "$out")
+        mkdir -p "$dir" && printf '%s\n' "$out" >"$cache.$$" && mv -f "$cache.$$" "$cache" || { eval "$out"; return; }
+    fi
+    source "$cache"
+}
+
+if [[ $TERM != dumb ]] && _jos_bin=$(type -P starship); then
+    # Our config unless the user has their own
+    if [[ -z ${STARSHIP_CONFIG:-} && ! -e ~/.config/starship.toml && -f $_jos_share/starship/starship.toml ]]; then
+        export STARSHIP_CONFIG=$_jos_share/starship/starship.toml
+    fi
+    _jos_cached_init starship "$_jos_bin" "${STARSHIP_CONFIG:-$HOME/.config/starship.toml}" init bash --print-full-init
+fi
+if _jos_bin=$(type -P zoxide); then
+    _jos_cached_init zoxide "$_jos_bin" "" init bash
+fi
+unset _jos_bin
+unset -f _jos_cached_init _jos_starship_fix
+
+# fzf: key bindings only (Ctrl-R, Ctrl-T, Alt-C); its completion script slows every start
+[[ -f /usr/share/fzf/key-bindings.bash ]] && command -v fzf >/dev/null && source /usr/share/fzf/key-bindings.bash
+
+# Show the running command's name as the window title
+_jos_set_title() {
+    local cmd=${ HISTTIMEFORMAT= history 1; }
+    cmd=${cmd#*[0-9]? }
+    cmd=${cmd%%[[:space:]]*}
+    REPLY=${cmd:+$'\033]2;'"${cmd##*/}"$'\007'}
+}
+if [[ $TERM != dumb && $TERM != linux && ${PS0-} != *_jos_set_title* ]]; then
+    PS0+='${| _jos_set_title; }'
+fi
