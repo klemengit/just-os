@@ -262,8 +262,9 @@ genfstab -U /mnt >> /mnt/etc/fstab
 say "Setting up locale, time, keyboard, $JOS_HOSTNAME and user $JOS_USER"
 sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /mnt/etc/locale.gen
 echo LANG=en_US.UTF-8 > /mnt/etc/locale.conf
-# KEYMAP: console and disk password; XKBLAYOUT: Hyprland (localectl changes both)
-printf 'KEYMAP=%s\nXKBLAYOUT=%s\n' "$JOS_KEYMAP" "$JOS_XKB_LAYOUT" > /mnt/etc/vconsole.conf
+# KEYMAP: console and disk password; XKBLAYOUT: Hyprland (localectl changes both);
+# FONT: a larger console font (terminus-font, in the initramfs by sd-vconsole)
+printf 'KEYMAP=%s\nXKBLAYOUT=%s\nFONT=ter-v24b\n' "$JOS_KEYMAP" "$JOS_XKB_LAYOUT" > /mnt/etc/vconsole.conf
 echo "$JOS_HOSTNAME" > /mnt/etc/hostname
 ln -sf "/usr/share/zoneinfo/$JOS_TIMEZONE" /mnt/etc/localtime
 in_target locale-gen

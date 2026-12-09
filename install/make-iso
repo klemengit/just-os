@@ -70,15 +70,24 @@ sed -i 's/Arch Linux install medium/just-os install/' "$profile"/efiboot/loader/
 sed -i 's/^options .*archisobasedir.*/& cow_spacesize=4G/' "$profile"/efiboot/loader/entries/*.conf
 grep -q 'cow_spacesize=4G' "$profile"/efiboot/loader/entries/*.conf || die "no boot entry to add cow_spacesize to"
 sed -i 's/^timeout .*/timeout 3/' "$profile/efiboot/loader/loader.conf"
+# the console font of the wizard (setfont in .zlogin below)
+grep -qx terminus-font "$profile/packages.x86_64" || echo terminus-font >> "$profile/packages.x86_64"
 
 # Our welcome instead of the Arch one (shown at every login). root logs in
-# by itself on tty1 (releng); start the wizard there. When it ends, the shell
-# stays, without zsh's line about how long the wizard ran.
+# by itself on tty1 (releng); start the wizard there, with a Terminus font
+# sized to the screen (the kernel's 8x16 font is tiny on a large screen). When
+# it ends, the shell stays, without zsh's line about how long the wizard ran.
 echo "just-os installer. To start it again, type: jos install" > "$air/etc/motd"
 cat >> "$air/root/.zlogin" <<'EOF'
 
-# just-os: start the installer on the first console
-unset REPORTTIME
+# just-os: a console font for the screen height (pixels), then the installer
+# on the first console
+h=$(cut -d, -f2 /sys/class/graphics/fb0/virtual_size 2>/dev/null)
+if (( ${h:-0} >= 2000 )); then setfont ter-v32b
+elif (( ${h:-0} >= 1000 )); then setfont ter-v24b
+else setfont ter-v16b
+fi
+unset REPORTTIME h
 [[ $(tty) == /dev/tty1 ]] && jos install
 EOF
 

@@ -31,8 +31,9 @@ bluez-utils
 bluetui
 # Firewall (install/90-firewall.sh)
 ufw
-# Terminal and shell
+# Terminal and shell; a larger console font (FONT in /etc/vconsole.conf)
 foot
+terminus-font
 ttf-jetbrains-mono-nerd
 eza
 zoxide
