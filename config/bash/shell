@@ -5,6 +5,7 @@ HISTCONTROL=ignoreboth:erasedups
 shopt -s histappend checkwinsize
 
 export EDITOR=nvim VISUAL=nvim SUDO_EDITOR=nvim
+export BROWSER=jos-open   # open links detached (gh auth login does not wait for the browser)
 export BAT_THEME=ansi   # ANSI colours follow the terminal's light or dark palette
 # Theme extras for new shells (fzf colours in the light theme), set by jos-theme
 _jos_theme=${XDG_STATE_HOME:-$HOME/.local/state}/just-os/theme/bash

@@ -1,0 +1,5 @@
+#!/bin/sh
+# jos-open: open URLs or files in the default app, detached from the terminal.
+# Used as $BROWSER, so terminal tools (gh auth login, ...) do not wait for the
+# browser to close or fill the terminal with its log lines.
+for a in "$@"; do setsid -f xdg-open "$a" >/dev/null 2>&1 </dev/null; done
