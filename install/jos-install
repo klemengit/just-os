@@ -180,7 +180,9 @@ fi
 
 exec >"$log" 2>&1
 t0=$SECONDS
-trap 'printf "jos-install: failed at line %s; last lines of %s:\n" "$LINENO" "$log" >&3; tail -n 25 "$log" >&3' ERR
+# the log's last lines go to the screen indented: its "==> " phase lines must
+# not reach the wizard as new phases
+trap 'printf "jos-install: failed at line %s; last lines of %s:\n" "$LINENO" "$log" >&3; tail -n 25 "$log" | sed "s/^/  /" >&3' ERR
 in_target() { arch-chroot /mnt "$@"; }
 
 say "Preparing the live system (keyring, mirrors)"
@@ -424,6 +426,34 @@ efibootmgr -q --create --disk "$JOS_DISK" --part "$(lsblk -dno PARTN "$esp")" --
 phase_times
 cp "$log" /mnt/var/log/jos-install.log
 say "Unmounting"
-umount -R /mnt
-cryptsetup close root
+# Programs the steps started in the new system (gpg-agent and keyboxd of
+# pacman-key, ...) can outlive them and keep the disk busy: stop every
+# process whose root or working folder is in /mnt.
+in_target gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true
+in_mnt() { # the processes rooted or working in /mnt
+    local p r c
+    for p in /proc/[0-9]*; do
+        r=$(readlink "$p/root" 2>/dev/null) || continue
+        c=$(readlink "$p/cwd" 2>/dev/null) || c=
+        case "$r $c" in /mnt\ * | /mnt/*\ * | *\ /mnt | *\ /mnt/*) echo "${p#/proc/}" ;; esac
+    done
+}
+for sig in TERM KILL; do
+    pids=$(in_mnt)
+    [ -n "$pids" ] || break
+    for pid in $pids; do echo "stopping $pid ($(cat "/proc/$pid/comm" 2>/dev/null || true)) with SIG$sig"; done
+    kill -s "$sig" $pids 2>/dev/null || true
+    sleep 1
+done
+umount -R /mnt || umount -R -l /mnt || true
+closed=
+for i in 1 2 3 4 5; do
+    if cryptsetup close root; then closed=1; break; fi
+    udevadm settle || true
+    sleep 1
+done
+if [ -z "$closed" ]; then
+    say "Installed. The disk is still in use here; a reboot finishes it. Remove the USB stick and reboot."
+    exit 0
+fi
 say "Done. Remove the USB stick and reboot."
