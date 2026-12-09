@@ -1,5 +1,5 @@
 #!/bin/sh
-# jos-bg: pick the desktop background (Super+Ctrl+Space).
+# jos-bg: pick the desktop background (launcher: Background).
 #   jos-bg         selector with thumbnails (fuzzel), Esc = no change
 #   jos-bg next    switch to the next background
 # Lists /usr/share/just-os/backgrounds, then ~/.local/share/backgrounds (yours).

@@ -67,7 +67,8 @@ Flags: `--demo`, `--once` (`--size=WxH`, default 72x22), `--timing`.
 Battery (percent, state, time to empty or full, draw in W, health =
 energy_full / energy_full_design, cycles) from `/sys/class/power_supply`,
 refreshed every 2 s; fields the battery does not report are hidden. A charge
-limit (`charge_control_end_threshold`) is shown read-only. The power profile
+limit (`charge_control_end_threshold`) is changed with h/l on its row
+(no confirmation; kept across reboots by a udev rule, see install/75-charge-limit.sh). The power profile
 (power-saver, balanced, performance) is read and set through
 power-profiles-daemon on D-Bus (UPower name first, `net.hadess` as fallback);
 without the daemon one dim line says so. Flags: `--demo`, `--once`, `--timing`.
