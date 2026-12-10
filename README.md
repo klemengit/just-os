@@ -151,7 +151,7 @@ needs it.
   boot any snapshot from the Limine boot menu.
 - **Backup kernel:** the boot menu also has the LTS kernel (the long-term
   support version), in case the main kernel breaks.
-- **Firewall:** ufw blocks incoming connections; extras such as `ssh` open only what they need.
+- **Firewall:** ufw blocks incoming connections; extras such as `ssh` open only what they need. The `ssh` extra also offers the public keys of your GitHub account as login keys (asks first; `jos-ssh-github-keys` later).
 - **Encryption:** the disk is encrypted with LUKS.
 - **Memory:** zram (compressed swap in memory) and systemd-oomd (stops runaway
   programs before the system freezes).

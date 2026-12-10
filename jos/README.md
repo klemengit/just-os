@@ -135,6 +135,8 @@ holds `home=URL`. The installer writes that file (lines `just-os=missing`,
 answered with No (`~/.local/state/just-os/github-asked`), a terminal asks
 "Log in to GitHub now? [Y/n]". Success removes both files. Already logged in:
 it says so and only does the finishing steps. Launcher: "GitHub login".
+`jos-ssh-github-keys` (ssh extra) lists your GitHub public keys and, after a
+y/N question, adds them to `~/.ssh/authorized_keys`.
 
 ## jos install
 

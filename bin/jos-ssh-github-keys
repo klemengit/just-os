@@ -1,0 +1,55 @@
+#!/bin/bash
+# jos-ssh-github-keys: offer the SSH public keys of your GitHub account as
+# keys that may log in to this machine (adds them to ~/.ssh/authorized_keys).
+# Public keys only; no private key is read. Used by the ssh extra's setup.
+#   jos-ssh-github-keys [--wait]   --wait: press Enter at the end (launcher)
+wait=
+[ "$1" = --wait ] && wait=1
+finish() { [ -z "$wait" ] || read -r -p "Press Enter to close." _; exit 0; }
+
+later="Later: run jos-ssh-github-keys (launcher: \"SSH: allow GitHub keys\"), after jos-github-login."
+if ! command -v gh >/dev/null || ! gh auth status >/dev/null 2>&1; then
+    echo "ssh: not logged in to GitHub, so your GitHub keys are not offered. $later"
+    finish
+fi
+if [ ! -t 0 ]; then
+    echo "ssh: no terminal to ask in. $later"
+    finish
+fi
+
+keys=$(gh api user/keys --jq '.[].key' 2>/dev/null)
+if [ -z "$keys" ]; then # token without the key scope: the public list works for anyone
+    login=$(gh api user --jq .login 2>/dev/null)
+    [ -n "$login" ] && keys=$(curl -fsS "https://github.com/$login.keys" 2>/dev/null)
+fi
+if [ -z "$keys" ]; then
+    echo "ssh: no public keys found on your GitHub account."
+    finish
+fi
+
+echo "Public SSH keys on your GitHub account:"
+while read -r type blob comment; do
+    [ -n "$blob" ] || continue
+    fp=$(printf '%s %s\n' "$type" "$blob" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')
+    printf '  %s  %s  %s\n' "$type" "${fp:-?}" "$comment"
+done <<< "$keys"
+read -r -p "Allow these keys to log in here? [y/N] " a
+case $a in
+y* | Y*) ;;
+*) echo "Nothing changed. $later"; finish ;;
+esac
+
+auth=$HOME/.ssh/authorized_keys
+mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+touch "$auth" && chmod 600 "$auth"
+added=0
+while read -r type blob comment; do
+    [ -n "$blob" ] || continue
+    if awk -v t="$type" -v b="$blob" '$1==t && $2==b {f=1} END {exit !f}' "$auth"; then
+        continue
+    fi
+    printf '%s %s %s\n' "$type" "$blob" "${comment:-github}" >> "$auth"
+    added=$((added + 1))
+done <<< "$keys"
+echo "Added $added new key(s) to $auth."
+finish
