@@ -398,13 +398,16 @@ done
 # A git checkout of just-os that `jos self-update` pulls. The ISO copy has no
 # .git, so clone when online. If that fails (offline, or the repo is private and
 # there is no login yet), jos self-update clones it on first use.
+# What failed for lack of a GitHub login; ~/.local/state/just-os/pending-github
+# tells jos-github-login (offered once at first login) what to finish.
+pending=
 say "Cloning just-os for updates"
 in_target sh -c '
     d=/home/$1/.local/share/just-os
     [ -e "$d/.git" ] && exit 0
     runuser -u "$1" -- env -u XDG_DATA_HOME GIT_TERMINAL_PROMPT=0 HOME="/home/$1" \
         git clone --quiet https://github.com/klemengit/just-os "$d"' - "$JOS_USER" ||
-    say "No clone now; jos self-update clones it later (needs gh auth login)"
+    { say "No clone now; jos self-update clones it later (needs gh auth login)"; pending="just-os=missing"; }
 
 if [ -n "$JOS_GIT_NAME$JOS_GIT_EMAIL" ]; then
     say "Git identity for $JOS_USER"
@@ -420,8 +423,16 @@ if [ -n "$JOS_HOME_URL" ]; then
     echo "$JOS_USER ALL=(ALL:ALL) NOPASSWD: ALL" > /mnt/etc/sudoers.d/99-jos-install
     if ! in_target sh -c 'yes "" | runuser -u "$1" -- env HOME="/home/$1" jos sync "$2"' - "$JOS_USER" "$JOS_HOME_URL"; then
         say "jos sync had problems (see the log); after login run: jos sync $JOS_HOME_URL"
+        pending="${pending:+$pending$'\n'}home=$JOS_HOME_URL"
     fi
     rm -f /mnt/etc/sudoers.d/99-jos-install
+fi
+
+if [ -n "$pending" ]; then
+    say "Recording what GitHub login has to finish (jos-github-login)"
+    in_target sh -c 'd=/home/$1/.local/state/just-os
+        mkdir -p "$d" && printf "%s\n" "$2" > "$d/pending-github" &&
+        (cd "/home/$1" && chown "$1:$(id -gn "$1")" .local .local/state .local/state/just-os .local/state/just-os/pending-github); true' - "$JOS_USER" "$pending"
 fi
 
 say "First snapshot"

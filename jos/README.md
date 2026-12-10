@@ -113,7 +113,7 @@ gone from `/usr/lib/modules`) and lists firmware updates from fwupd. Flags:
 Not a TUI. Updates just-os itself (`jos update` does the Arch packages). The
 installer clones `https://github.com/klemengit/just-os` to
 `~/.local/share/just-os` (when online; the repo is private for now, so the
-clone may fail until `gh auth login` and `gh auth setup-git`). `jos
+clone may fail until `jos-github-login`, which runs `gh auth login` and `gh auth setup-git`). `jos
 self-update` then: clones it if missing, stops if it has local changes, runs
 `git pull --ff-only`, builds `jos` with Go and installs it with sudo when the
 `jos/` tree differs from the last build (`~/.local/state/just-os/jos-built`;
@@ -122,6 +122,19 @@ install/00-files.sh`, and runs `jos sync` when `~/.local/share/jos-home`
 exists. Git sign-in failures print one line: run `gh auth login`, then `gh auth
 setup-git`. Flags: `--dry-run`, `--wait` (the launcher uses it). `JOS_SRC`
 overrides the checkout path. Other `install/NN-*.sh` steps are not rerun.
+
+## jos-github-login
+
+A script in `bin/`, not a `jos` subcommand. Runs `gh auth login` (web flow,
+`BROWSER=jos-open`), `gh auth setup-git`, then finishes what the installer could
+not: `jos self-update` when `~/.local/share/just-os` is missing, and
+`jos sync URL` (or `jos sync`) when `~/.local/state/just-os/pending-github`
+holds `home=URL`. The installer writes that file (lines `just-os=missing`,
+`home=URL`) when the clone or the sync failed. On login Hyprland runs
+`jos-github-login --first`: when the file exists and the question was not
+answered with No (`~/.local/state/just-os/github-asked`), a terminal asks
+"Log in to GitHub now? [Y/n]". Success removes both files. Already logged in:
+it says so and only does the finishing steps. Launcher: "GitHub login".
 
 ## jos install
 

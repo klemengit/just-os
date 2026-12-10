@@ -70,6 +70,15 @@ put this repo with `dist/` on it (`git clone`, or copy it from a second USB
 stick) and run `just-os/dist/jos install`. Without `dist/`, run
 `bash just-os/install/jos-install` (plain questions).
 
+**First login and GitHub.** just-os and your jos-home can be private GitHub
+repos, and the installer runs before you are logged in to GitHub. If its clone
+of just-os or its `jos sync` failed for that reason, it leaves a note, and the
+first time you log in a terminal asks "Log in to GitHub now? [Y/n]". Yes runs
+`jos-github-login`: `gh auth login` (a browser opens; come back and press Enter
+if it waits), `gh auth setup-git`, then `jos self-update` and `jos sync URL` for
+what failed. No keeps the question away for good; run it later from the
+launcher ("GitHub login") or as `jos-github-login`. It is safe to run again.
+
 ## Your own setup (jos-home)
 
     jos sync https://github.com/you/jos-home    # first time
@@ -130,7 +139,7 @@ The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
 4. It runs `jos sync` (when you have a jos-home).
 
 The launcher has it as "Update just-os". The repo is private for now, so log
-in once: `gh auth login`, then `gh auth setup-git`. Without it, `jos self-update`
+in once with `jos-github-login` (launcher: "GitHub login"). Without it, `jos self-update`
 says so in one line. It stops when the checkout has local changes. The other
 `install/NN-*.sh` steps (packages, system services) are not run again; run one
 by hand with `sudo sh ~/.local/share/just-os/install/NN-name.sh` when a change

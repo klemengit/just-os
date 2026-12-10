@@ -65,6 +65,8 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("udiskie --automount --notify --no-tray")
     -- Clipboard history for jos-clipboard (text and images, last 200)
     hl.exec_cmd("wl-paste --watch cliphist -max-items 200 store")
+    -- Once after install: offers the GitHub login when the installer could not get the private repos
+    hl.exec_cmd("jos-github-login --first")
 end)
 
 

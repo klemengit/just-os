@@ -1,0 +1,61 @@
+#!/bin/bash
+# jos-github-login: sign in to GitHub, then finish what the installer could not
+# (the just-os and jos-home repos can be private). Safe to run again.
+#   jos-github-login          log in (if needed) and finish
+#   jos-github-login --first  at login: if the installer left work pending and
+#                             you were not asked yet, open a terminal that asks
+# The installer writes ~/.local/state/just-os/pending-github: "just-os=missing"
+# (no checkout) and/or "home=URL" (jos sync failed).
+state=${XDG_STATE_HOME:-$HOME/.local/state}/just-os
+pending=$state/pending-github
+asked=$state/github-asked
+
+if [ "$1" = --first ]; then
+    [ -f "$pending" ] && [ ! -f "$asked" ] || exit 0
+    exec foot --app-id=jos-popup -e "$0" --ask
+fi
+
+if [ "$1" = --ask ]; then
+    read -r -p "Log in to GitHub now? (just-os and your jos-home are private) [Y/n] " a
+    case $a in
+    n* | N*)
+        mkdir -p "$state" && : > "$asked"
+        echo "Later: run jos-github-login, or pick \"GitHub login\" in the launcher (Super Space)."
+        read -r -p "Press Enter to close." _
+        exit 0
+        ;;
+    esac
+fi
+
+if gh auth status >/dev/null 2>&1; then
+    echo "Already logged in to GitHub."
+else
+    echo "Logging in to GitHub. A browser window opens; when you have finished there,"
+    echo "come back to this window and press Enter if it is still waiting."
+    BROWSER=jos-open gh auth login --hostname github.com --git-protocol https --web || {
+        echo "GitHub login did not finish. Run jos-github-login to try again."
+        read -r -p "Press Enter to close." _
+        exit 1
+    }
+fi
+gh auth setup-git || exit 1
+
+status=0
+if [ ! -d "$HOME/.local/share/just-os/.git" ]; then
+    echo "Getting just-os (jos self-update)"
+    jos self-update || status=1
+fi
+url=$(sed -n 's/^home=//p' "$pending" 2>/dev/null)
+if [ -n "$url" ]; then
+    echo "Applying your jos-home"
+    if [ -d "$HOME/.local/share/jos-home/.git" ]; then jos sync || status=1; else jos sync "$url" || status=1; fi
+fi
+
+if [ $status = 0 ]; then
+    rm -f "$pending" "$asked"
+    echo "Done."
+else
+    echo "Something did not finish (see above). Run jos-github-login to try again."
+fi
+read -r -p "Press Enter to close." _
+exit $status
