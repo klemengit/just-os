@@ -36,6 +36,7 @@ HOST, USER, PASSWORD = "josvm", "tester", "jostest1"
 GIT_NAME, GIT_EMAIL = "VM Tester", "vm@example.com"
 DISK = "/dev/vda"
 MARKER = "/tmp/jos-vm-marker"
+MARKER_RETURN = "/tmp/jos-vm-marker-return"
 
 
 def log(msg):
@@ -549,19 +550,33 @@ class Test:
         r.check(G, "user.lua is linked into jos-home", "jos-home/home/.config/hypr/user.lua" in stage,
                 re.search(r"user.lua -> .*", stage).group(0) if "user.lua ->" in stage else "")
         binds = uploads / "binds-after-sync.json"
-        found = ""
+        found, ret = "", []
         if binds.exists():
             try:
                 for b in json.loads(binds.read_text() or "[]"):
                     if b.get("key") == "F12" and MARKER in json.dumps(b):
                         found = json.dumps(b)
+                    if b.get("key", "").lower() == "return" and b.get("modmask") == 64:
+                        ret.append(json.dumps(b))
             except json.JSONDecodeError as e:
-                found = ""
                 r.check(G, "hyprctl binds -j parses", False, str(e))
         r.check(G, "SUPER+F12 bind of user.lua in hyprctl binds right after sync (no manual reload)",
                 bool(found), found or "not in hyprctl binds -j taken right after jos sync")
         rc, out = self.ssh(f"test -e {MARKER} && echo marker-present || echo marker-missing")
         r.check(G, "pressing SUPER+F12 runs the bind (marker file appears)", "marker-present" in out, out)
+        # the user's real case: user.lua unbinds a default key and binds it again
+        r.check(G, "SUPER+RETURN in hyprctl binds right after sync runs the marker, not foot (unbind + bind)",
+                any(MARKER_RETURN in b for b in ret) and not any("foot" in b for b in ret),
+                "\n".join(ret) or "no SUPER+RETURN bind in hyprctl binds -j")
+        # no terminal open, so the default bind would open one
+        self.ssh("pkill -x foot; sleep 1", env=True)
+        vm.combo("meta_l-ret")
+        time.sleep(3)
+        s = vm.shot(r, "15-super-return.png", "after Super+Return with the fixture's user.lua")
+        rc, out = self.ssh(f"test -e {MARKER_RETURN} && echo marker-present || echo marker-missing; "
+                           "echo foot-windows=$(hyprctl clients -j | grep -c '\"class\": \"foot\"')", env=True)
+        r.check(G, "pressing Super+Return runs the marker and opens no foot window",
+                "marker-present" in out and "foot-windows=0" in out, out, [s])
         r.check(G, "hyprctl configerrors empty after sync", section("hyprctl configerrors").strip() == "",
                 section("hyprctl configerrors") or "(empty)")
 

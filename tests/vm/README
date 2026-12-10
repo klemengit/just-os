@@ -30,10 +30,13 @@ What it does:
    (fixture-home/, served as a git repo over HTTP), saves `hyprctl binds`
    right after it, then `jos extras add ssh --commit` and adds a throwaway
    key (made in the run folder) to ~/.ssh/authorized_keys.
-5. Presses Super F12 (the fixture's user.lua binds it to touch a marker
-   file), then checks over ssh: git identity, the bind and the marker,
-   configerrors, sshd and the ufw rules, $BROWSER, `gh auth status`,
-   `jos self-update --dry-run`.
+5. The fixture's user.lua adds Super F12 and replaces the default Super
+   Return (hl.unbind, then hl.bind), each to touch a marker file. Right
+   after the sync, with no reload by hand, `hyprctl binds` must list both,
+   and Super Return no longer foot. The test presses Super F12, closes the
+   terminal and presses Super Return: both markers must appear and no foot
+   window. Then it checks over ssh: git identity, configerrors, sshd and the
+   ufw rules, $BROWSER, `gh auth status`, `jos self-update`.
 
 ssh: QEMU forwards a local port to the VM's port 22. The VM sees the
 connection come from 10.0.2.2, inside 10.0.0.0/8, so the ssh extra's rule
