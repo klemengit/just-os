@@ -112,7 +112,29 @@ The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
   checks for firmware updates and needed reboots.
 - `jos extras`: lists the optional software and installs or removes it (`/` to
   search). Removal keeps packages that something else still needs.
-- `jos sync`: applies your jos-home.
+- `jos self-update`: gets the newest just-os (see below).
+- `jos sync`: applies your jos-home. It also reloads Hyprland when it changed
+  a file Hyprland reads, and shows config errors.
+
+### Updating just-os itself
+
+`jos update` updates Arch packages only. `jos self-update` updates just-os:
+
+1. It pulls the checkout in `~/.local/share/just-os` (`git pull --ff-only`;
+   it clones `https://github.com/klemengit/just-os` first if the checkout is
+   missing, for example when the installer was offline).
+2. It rebuilds and installs `jos` when `jos/` changed (it installs Go only for
+   the build and removes it again).
+3. It runs `sudo sh install/00-files.sh`, which puts the defaults, scripts and
+   system files in place again.
+4. It runs `jos sync` (when you have a jos-home).
+
+The launcher has it as "Update just-os". The repo is private for now, so log
+in once: `gh auth login`, then `gh auth setup-git`. Without it, `jos self-update`
+says so in one line. It stops when the checkout has local changes. The other
+`install/NN-*.sh` steps (packages, system services) are not run again; run one
+by hand with `sudo sh ~/.local/share/just-os/install/NN-name.sh` when a change
+needs it.
 
 ## Safety net
 
@@ -137,9 +159,9 @@ The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
 | `jos/` | The `jos` command (Go, one static binary) |
 | `docs/` | Screenshots |
 
-To get changes from this repo onto an installed machine: `git pull`, then
-`sudo sh install/00-files.sh`. To apply all steps again, run each `install/NN-*.sh`
-the same way.
+To get changes from this repo onto an installed machine, run `jos self-update`
+(it does a `git pull` in `~/.local/share/just-os` and `sudo sh install/00-files.sh`
+for you). To apply all steps again, run each `install/NN-*.sh` with `sudo sh`.
 
 ## License
 

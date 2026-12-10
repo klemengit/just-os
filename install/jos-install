@@ -395,6 +395,17 @@ for s in /mnt/root/just-os/install/[0-9]*.sh; do
     in_target env JOS_USER="$JOS_USER" sh "/root/just-os/install/$s"
 done
 
+# A git checkout of just-os that `jos self-update` pulls. The ISO copy has no
+# .git, so clone when online. If that fails (offline, or the repo is private and
+# there is no login yet), jos self-update clones it on first use.
+say "Cloning just-os for updates"
+in_target sh -c '
+    d=/home/$1/.local/share/just-os
+    [ -e "$d/.git" ] && exit 0
+    runuser -u "$1" -- env -u XDG_DATA_HOME GIT_TERMINAL_PROMPT=0 HOME="/home/$1" \
+        git clone --quiet https://github.com/klemengit/just-os "$d"' - "$JOS_USER" ||
+    say "No clone now; jos self-update clones it later (needs gh auth login)"
+
 if [ -n "$JOS_GIT_NAME$JOS_GIT_EMAIL" ]; then
     say "Git identity for $JOS_USER"
     # runs as the user, so ~/.config/git/config belongs to them

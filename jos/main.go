@@ -14,6 +14,7 @@ import (
 	"github.com/just-os/jos/internal/install"
 	"github.com/just-os/jos/internal/power"
 	"github.com/just-os/jos/internal/record"
+	"github.com/just-os/jos/internal/selfupdate"
 	"github.com/just-os/jos/internal/sync"
 	"github.com/just-os/jos/internal/update"
 	"github.com/just-os/jos/internal/vpnhub"
@@ -43,6 +44,8 @@ func main() {
 		os.Exit(record.Run(os.Args[2:], t0))
 	case "update":
 		os.Exit(update.Run(os.Args[2:], t0))
+	case "self-update":
+		os.Exit(selfupdate.Run(os.Args[2:], t0))
 	case "sync":
 		os.Exit(sync.Run(os.Args[2:], t0))
 	case "extras":
@@ -63,5 +66,5 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: jos <command>\n\ncommands:\n  wifi    Wi-Fi networks (NetworkManager)\n  display monitor layout, resolution, size, brightness (Hyprland)\n  power   battery and power profile\n  audio   volume, mute and default output and input (PipeWire)\n  agents  Claude account usage and switching (claude-swap)\n  vpn     GlobalProtect VPN (gpconnect) and Tailscale, two tabs (extras vpn, tailscale)\n  drives  USB drives: mount, unmount, eject (udisks)\n  record  options popup before a screen recording (jos-record does the recording)\n  update  Arch news, then pacman and AUR updates, reboot and firmware check (--dry-run, --news)\n  sync    apply your personal repo: jos sync <url> once, then jos sync (--dry-run)\n  extras  see, switch on and uninstall just-os extras (list, add NAME, remove NAME, --dry-run)\n  install install just-os from the live USB: questions, then install/jos-install (--repo, --dry-run)\n  tailscale  same window, opens on Tailscale (extra tailscale)\n\nflags: --demo (fake backend, touches nothing), --once (print one frame), --timing")
+	fmt.Fprintln(os.Stderr, "usage: jos <command>\n\ncommands:\n  wifi    Wi-Fi networks (NetworkManager)\n  display monitor layout, resolution, size, brightness (Hyprland)\n  power   battery and power profile\n  audio   volume, mute and default output and input (PipeWire)\n  agents  Claude account usage and switching (claude-swap)\n  vpn     GlobalProtect VPN (gpconnect) and Tailscale, two tabs (extras vpn, tailscale)\n  drives  USB drives: mount, unmount, eject (udisks)\n  record  options popup before a screen recording (jos-record does the recording)\n  update  Arch news, then pacman and AUR updates, reboot and firmware check (--dry-run, --news)\n  self-update  get the newest just-os: pull the checkout, rebuild jos, put files in place, jos sync (--dry-run)\n  sync    apply your personal repo: jos sync <url> once, then jos sync (--dry-run)\n  extras  see, switch on and uninstall just-os extras (list, add NAME, remove NAME, --dry-run)\n  install install just-os from the live USB: questions, then install/jos-install (--repo, --dry-run)\n  tailscale  same window, opens on Tailscale (extra tailscale)\n\nflags: --demo (fake backend, touches nothing), --once (print one frame), --timing")
 }

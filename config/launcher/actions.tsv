@@ -23,6 +23,7 @@ Install package	󰏖	jos-popup jos-menu --job install	Install
 Install AUR package	󰣇	jos-popup jos-menu --job aur	Install
 Remove package	󰆴	jos-popup jos-menu --job remove	Install
 Update system	󰚰	foot --app-id=jos-update -e jos update --wait	Update
+Update just-os	󰚰	foot --app-id=jos-update -e jos self-update --wait	Update
 Lock	󰌾	loginctl lock-session	System
 Suspend	󰒲	systemctl suspend	System
 Restart	󰜉	jos-menu --confirm Restart systemctl reboot	System
