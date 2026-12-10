@@ -339,3 +339,71 @@ func TestPullPersonal(t *testing.T) {
 		t.Errorf("not pulled: %q (%s)", b, out.String())
 	}
 }
+
+// Hyprland is reloaded once when a file under ~/.config/hypr changed, and
+// config errors are reported as problems.
+func TestReloadHypr(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	me := filepath.Join(tmp, "me")
+	write(t, filepath.Join(me, "home/.config/hypr/user.lua"), "-- mine")
+	write(t, filepath.Join(me, "home/.config/other/x.txt"), "x")
+	gitIn(t, me, "init", "-q", "-b", "main")
+	gitIn(t, me, "add", "-A")
+	gitIn(t, me, "commit", "-qm", "i")
+
+	calls, errs := 0, ""
+	mk := func() (*Syncer, *bytes.Buffer) {
+		var buf bytes.Buffer
+		return &Syncer{Home: home, Data: filepath.Join(home, ".local/share/jos-home"),
+			State: filepath.Join(home, ".local/state/just-os"), Share: filepath.Join(tmp, "share"), Out: &buf,
+			Now:    func() time.Time { return time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC) },
+			Reload: func() (string, error) { calls++; return errs, nil }}, &buf
+	}
+
+	s, buf := mk()
+	if err := s.Sync(me); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || s.problems != 0 || !strings.Contains(buf.String(), "reload") {
+		t.Fatalf("first sync: calls=%d\n%s", calls, buf)
+	}
+	// nothing changed: no reload
+	s, buf = mk()
+	s.Sync("")
+	if calls != 1 {
+		t.Errorf("reloaded without a change\n%s", buf)
+	}
+	// a change outside hypr: no reload
+	write(t, filepath.Join(me, "home/.config/other/y.txt"), "y")
+	gitIn(t, me, "add", "-A")
+	gitIn(t, me, "commit", "-qm", "y")
+	s, buf = mk()
+	s.Sync("")
+	if calls != 1 {
+		t.Errorf("reloaded for a non-hypr file\n%s", buf)
+	}
+	// a new hypr file with a config error: reload, and one problem line
+	write(t, filepath.Join(me, "home/.config/hypr/extra.lua"), "bad")
+	gitIn(t, me, "add", "-A")
+	gitIn(t, me, "commit", "-qm", "e")
+	errs = "line 3: oops"
+	s, buf = mk()
+	s.Sync("")
+	if calls != 2 || s.problems != 1 || !strings.Contains(buf.String(), "hyprland config: line 3: oops") {
+		t.Errorf("calls=%d problems=%d\n%s", calls, s.problems, buf)
+	}
+	// dry run never reloads
+	write(t, filepath.Join(me, "home/.config/hypr/z.lua"), "z")
+	gitIn(t, me, "add", "-A")
+	gitIn(t, me, "commit", "-qm", "z")
+	s, _ = mk()
+	s.DryRun = true
+	s.Sync("")
+	if calls != 2 {
+		t.Error("dry run reloaded")
+	}
+}

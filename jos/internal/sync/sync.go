@@ -26,7 +26,11 @@ type Syncer struct {
 	NoPull bool // the personal repo was just pulled (jos extras does it before editing)
 	Out    io.Writer
 	Now    func() time.Time
+	// Reload reloads Hyprland and returns its config errors. Nil means the
+	// real thing (hyprctl); tests replace it.
+	Reload func() (string, error)
 
+	hyprChanged                    bool
 	changed, ok, skipped, problems int
 }
 
@@ -182,8 +186,58 @@ func (s *Syncer) Sync(url string) error {
 	s.applyHome(steps)
 	s.applySetup(all)
 	s.applyUpdate(steps)
+	s.reloadHypr()
 	s.summary()
 	return nil
+}
+
+// touchesHypr reports whether a path relative to ~ is one Hyprland reads.
+func touchesHypr(rel string) bool {
+	return strings.HasPrefix(filepath.ToSlash(rel), ".config/hypr/")
+}
+
+// hyprRunning reports whether a Hyprland session can be reached from here.
+func hyprRunning() bool {
+	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != "" {
+		return true
+	}
+	m, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "hypr", "*"))
+	return os.Getenv("XDG_RUNTIME_DIR") != "" && len(m) > 0
+}
+
+func hyprctlReload() (string, error) {
+	if out, err := exec.Command("hyprctl", "reload").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("hyprctl reload: %s", firstLine(strings.TrimSpace(string(out))))
+	}
+	out, err := exec.Command("hyprctl", "configerrors").Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// reloadHypr reloads Hyprland once, when this run changed a file it reads.
+func (s *Syncer) reloadHypr() {
+	if !s.hyprChanged || s.DryRun {
+		return
+	}
+	reload := s.Reload
+	if reload == nil {
+		if !hyprRunning() {
+			return
+		}
+		reload = hyprctlReload
+	}
+	errs, err := reload()
+	switch {
+	case err != nil:
+		s.say("fail", "hyprland reload: %v", err)
+	case errs != "" && !strings.HasPrefix(errs, "no errors"):
+		for _, l := range strings.Split(errs, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				s.say("fail", "hyprland config: %s", l)
+			}
+		}
+	default:
+		s.say("reload", "hyprland")
+	}
 }
 
 func (s *Syncer) summary() {
@@ -335,7 +389,13 @@ func (s *Syncer) applyRepos(steps []step) {
 		}
 	}
 	for _, t := range order {
+		before, _ := git(t, "rev-parse", "HEAD")
 		s.ensureRepo(s.short(t), targets[t].URL, t)
+		if rel, err := filepath.Rel(s.Home, t); err == nil && touchesHypr(rel+"/") {
+			if after, _ := git(t, "rev-parse", "HEAD"); after != before {
+				s.hyprChanged = true
+			}
+		}
 	}
 }
 
@@ -422,6 +482,9 @@ func (s *Syncer) applyHome(steps []step) {
 			s.say("fail", "%s: %s", dst, detail)
 		default:
 			s.say(res, "%s", dst)
+		}
+		if res != LinkOK && res != LinkSkip && res != LinkFail && touchesHypr(f.Rel) {
+			s.hyprChanged = true
 		}
 	}
 }
