@@ -53,7 +53,7 @@ meant for anyone to layer their own setup on:
    starts it again.
 
 The wizard asks for the disk, user name, password, time zone, keyboard layout
-and an optional jos-home URL. It changes nothing until you type the disk name
+and an optional jos-home URL and git name and email (so commits work from the first day). It changes nothing until you type the disk name
 back. You can install in four ways:
 
 - **Whole disk:** erases the disk.

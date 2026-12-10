@@ -88,6 +88,7 @@ type Model struct {
 
 	// steps 2 to 5
 	host, user, home string
+	gitName, gitMail string
 	pw, pw2          string
 	same             bool
 	lpw, lpw2        string
@@ -226,6 +227,7 @@ func (m *Model) answers() Answers {
 		Hostname: m.host, User: m.user, Password: m.pw,
 		SamePass: m.same, DiskPassword: m.lpw, ExistingPass: m.existing,
 		Timezone: m.zone.sel, Layout: m.kbd.sel, HomeURL: strings.TrimSpace(m.home),
+		GitName: strings.TrimSpace(m.gitName), GitEmail: strings.TrimSpace(m.gitMail),
 	}
 }
 
@@ -352,7 +354,7 @@ func (m *Model) field() *string {
 	case stPass:
 		return [...]*string{&m.pw, &m.pw2, nil, &m.lpw, &m.lpw2}[m.focus]
 	case stHome:
-		return &m.home
+		return [...]*string{&m.home, &m.gitName, &m.gitMail}[m.focus]
 	case stSummary:
 		return &m.confirm
 	}
@@ -375,6 +377,8 @@ func (m *Model) nItems() int {
 	switch m.step {
 	case stNames, stRegion:
 		return 2
+	case stHome:
+		return 3
 	case stPass:
 		switch {
 		case m.mode == "reinstall":
@@ -579,6 +583,11 @@ func (m *Model) validate() bool {
 			return true
 		}
 		return false
+	case stHome:
+		if e := strings.TrimSpace(m.gitMail); e != "" && !ValidEmail(e) {
+			m.focus = 2
+			return false
+		}
 	case stPass:
 		switch {
 		case m.pw == "":
@@ -1107,10 +1116,16 @@ func (m *Model) viewRegion(iw, room int) ([]string, string) {
 }
 
 func (m *Model) viewHome(iw int) ([]string, string) {
-	out := []string{bold("Your jos-home (optional)"),
-		muted("The git repo with your own setup. Empty: add it later with jos sync URL."), "",
-		m.fieldLine("jos-home URL", m.home, false, true)}
-	return out, style.Help("type", "edit", style.Enter, "next", "esc", "back", "ctrl+c", "quit")
+	out := []string{bold("Your setup (optional)"),
+		muted("jos-home is the git repo with your own setup. Empty: add it later with jos sync URL."), "",
+		m.fieldLine("jos-home URL", m.home, false, m.focus == 0), "",
+		muted("Git needs a name and email to save commits. Empty: set them later."),
+		m.fieldLine("Git name", m.gitName, false, m.focus == 1),
+		m.fieldLine("Git email", m.gitMail, false, m.focus == 2)}
+	if e := strings.TrimSpace(m.gitMail); e != "" && (m.tried || strings.Contains(e, "@")) && !ValidEmail(e) {
+		out = append(out, "  "+yellow(EmailRule))
+	}
+	return out, style.Help("type", "edit", style.Enter+"/tab", "next", "esc", "back", "ctrl+c", "quit")
 }
 
 func (m *Model) viewSummary(iw, room int) ([]string, string) {
@@ -1157,7 +1172,11 @@ func (m *Model) viewSummary(iw, room int) ([]string, string) {
 	out = append(out, "",
 		kv("Computer", style.Fg, a.Hostname+"    user "+a.User),
 		kv("Time zone", style.Fg, a.Timezone+"    keyboard "+a.Layout),
-		kv("jos-home", style.Fg, home), "")
+		kv("jos-home", style.Fg, home))
+	if a.GitName != "" || a.GitEmail != "" {
+		out = append(out, kv("Git", style.Fg, strings.TrimSpace(a.GitName+" <"+a.GitEmail+">")))
+	}
+	out = append(out, "")
 	out = append(out, muted("Type ")+bold(a.Confirm())+muted(" to start:"))
 	out = append(out, bar(true)+m.inputText(m.confirm, false, true))
 	if m.tried && m.confirm != a.Confirm() {

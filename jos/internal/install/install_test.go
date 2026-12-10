@@ -86,6 +86,14 @@ func TestValidation(t *testing.T) {
 	}
 }
 
+func TestValidEmail(t *testing.T) {
+	for s, ok := range map[string]bool{"a@b.c": true, "a b@c": false, "a@": false, "@b": false, "a@b@c": false, "": false} {
+		if ValidEmail(s) != ok {
+			t.Errorf("email %q", s)
+		}
+	}
+}
+
 func TestESPVerdict(t *testing.T) {
 	if ok, _ := ESPVerdict(ESPInfo{Free: 2 * GiB}, false); !ok {
 		t.Error("roomy esp")
@@ -127,6 +135,14 @@ func TestEnv(t *testing.T) {
 	}
 	if v, ok := e["JOS_HOME_URL"]; !ok || v != "" {
 		t.Error("JOS_HOME_URL always set")
+	}
+	if v, ok := e["JOS_GIT_NAME"]; !ok || v != "" {
+		t.Error("JOS_GIT_NAME always set, empty when skipped")
+	}
+	b := base
+	b.Mode, b.SamePass, b.GitName, b.GitEmail = "disk", true, "Ann Lee", "ann@x.org"
+	if e := envMap(b.Env()); e["JOS_GIT_NAME"] != "Ann Lee" || e["JOS_GIT_EMAIL"] != "ann@x.org" {
+		t.Errorf("%v", e)
 	}
 
 	a = base

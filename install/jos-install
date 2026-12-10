@@ -14,6 +14,7 @@
 #   JOS_LUKS_PASSWORD (in reinstall: the current one)
 #   JOS_TIMEZONE JOS_XKB_LAYOUT (e.g. si, fr) JOS_KEYMAP (console keymap, from
 #     the layout when not set) JOS_HOME_URL (may be empty)
+#   JOS_GIT_NAME JOS_GIT_EMAIL (global git identity of the user; empty = skip)
 #   JOS_CONFIRM (JOS_DISK in disk mode, JOS_PART otherwise: start without asking)
 #   JOS_CMDLINE_EXTRA (extra kernel parameters, e.g. console=ttyS0)
 # The output of every command goes to /tmp/jos-install.log (copied to
@@ -135,6 +136,8 @@ ask JOS_XKB_LAYOUT "Keyboard layout (XKB code: si, us, de, fr, ...)" us
 [ -n "${JOS_KEYMAP:-}" ] || JOS_KEYMAP=$(keymap_for "$JOS_XKB_LAYOUT")
 [ -n "$(find /usr/share/kbd/keymaps -name "$JOS_KEYMAP.map.gz")" ] || die "unknown keymap $JOS_KEYMAP"
 ask JOS_HOME_URL "Your jos-home repo URL (empty: none, or later with jos sync URL)" ""
+ask JOS_GIT_NAME "Git name for commits (empty: skip)" ""
+ask JOS_GIT_EMAIL "Git email for commits (empty: skip)" ""
 
 if [ "$mode" = disk ]; then
     part=$JOS_DISK
@@ -170,6 +173,7 @@ if [ "${JOS_CONFIRM:-}" != "$target" ]; then # (the wizard shows its own summary
         echo "  User       $JOS_USER (sudo), root locked"
         echo "  Time zone  $JOS_TIMEZONE, keyboard $JOS_XKB_LAYOUT (console keymap $JOS_KEYMAP)"
         echo "  jos-home   ${JOS_HOME_URL:-none}"
+        [ -z "$JOS_GIT_NAME$JOS_GIT_EMAIL" ] || echo "  git        $JOS_GIT_NAME <$JOS_GIT_EMAIL>"
         echo
     } >&3
     read -rp "Type $target to start: " JOS_CONFIRM || true
@@ -390,6 +394,14 @@ for s in /mnt/root/just-os/install/[0-9]*.sh; do
     say "Step $s"
     in_target env JOS_USER="$JOS_USER" sh "/root/just-os/install/$s"
 done
+
+if [ -n "$JOS_GIT_NAME$JOS_GIT_EMAIL" ]; then
+    say "Git identity for $JOS_USER"
+    # runs as the user, so ~/.config/git/config belongs to them
+    in_target sh -c 'cd "/home/$1" && for kv in "user.name=$2" "user.email=$3"; do
+        [ -n "${kv#*=}" ] && runuser -u "$1" -- env -u XDG_CONFIG_HOME HOME="/home/$1" git config --global "${kv%%=*}" "${kv#*=}"; done; true' \
+        - "$JOS_USER" "$JOS_GIT_NAME" "$JOS_GIT_EMAIL" || say "Could not write the git identity; set it later with git config --global"
+fi
 
 if [ -n "$JOS_HOME_URL" ]; then
     say "Applying jos-home: jos sync $JOS_HOME_URL"

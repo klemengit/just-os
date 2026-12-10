@@ -302,16 +302,21 @@ func ParseKbdModelMap(data string) []Item {
 // ---- answers and the engine environment ----
 
 var (
-	hostRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$`)
-	userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	hostRe  = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$`)
+	userRe  = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+$`)
 )
 
 func ValidHost(s string) bool { return hostRe.MatchString(s) }
 func ValidUser(s string) bool { return userRe.MatchString(s) }
 
+// ValidEmail is a loose check: something@something.
+func ValidEmail(s string) bool { return emailRe.MatchString(s) }
+
 const (
-	HostRule = "Letters, digits and - only, starting with a letter or digit (63 at most)."
-	UserRule = "Lower case letters, digits, _ and - only, starting with a letter or _."
+	HostRule  = "Letters, digits and - only, starting with a letter or digit (63 at most)."
+	EmailRule = "An email address looks like name@example.com."
+	UserRule  = "Lower case letters, digits, _ and - only, starting with a letter or _."
 )
 
 // Answers is everything the wizard collected.
@@ -329,6 +334,8 @@ type Answers struct {
 	Timezone     string
 	Layout       string
 	HomeURL      string
+	GitName      string // optional: the user's global git name
+	GitEmail     string // optional: and email
 }
 
 // Confirm is what the user types to start: the disk, or the partition.
@@ -360,6 +367,8 @@ func (a Answers) Env() []string {
 		"JOS_TIMEZONE="+a.Timezone,
 		"JOS_XKB_LAYOUT="+a.Layout,
 		"JOS_HOME_URL="+a.HomeURL,
+		"JOS_GIT_NAME="+a.GitName,
+		"JOS_GIT_EMAIL="+a.GitEmail,
 		"JOS_CONFIRM="+a.Confirm(),
 	)
 }

@@ -123,7 +123,8 @@ The window only asks. `install/jos-install` of the repo does the work: it gets
 the answers as `JOS_*` environment variables (`JOS_MODE` = `disk`, `part` or
 `reinstall`, `JOS_DISK`, `JOS_PART`, `JOS_ESP`, `JOS_HOSTNAME`, `JOS_USER`,
 `JOS_PASSWORD`, `JOS_LUKS_PASSWORD`, `JOS_TIMEZONE`, `JOS_XKB_LAYOUT`,
-`JOS_HOME_URL`, `JOS_CONFIRM`). Its `==> ` lines become the progress list; other
+`JOS_HOME_URL`, `JOS_GIT_NAME` and `JOS_GIT_EMAIL` (optional, written as the user's
+global git config), `JOS_CONFIRM`). Its `==> ` lines become the progress list; other
 output is shown on failure. Flags: `--repo DIR` (default: the parent of the
 binary's directory, the current directory, `/root/just-os`), `--dry-run`
 (print the answers, passwords as `***`, and exit), `--demo` (fake disks and a
