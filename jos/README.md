@@ -10,7 +10,7 @@ Small keyboard-driven TUIs for just-os, in one static binary. Charm libraries
     jos agents   Claude account usage and switching (claude-swap)
     jos drives   USB drives: mount, unmount, eject (lsblk, udisksctl)
     jos extras   See, switch on and uninstall just-os extras (vpn, tailscale, langs)
-    jos record   Options popup before a screen recording (jos-record records)
+    jos record   Options popup before a screen or audio recording (jos-record records)
     jos update   Arch news, pacman and AUR update, reboot and firmware check
     jos self-update  Newest just-os: pull checkout, rebuild jos, files, jos sync
     jos install  Install just-os from the live USB (questions, then install/jos-install)

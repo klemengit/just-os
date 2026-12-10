@@ -24,6 +24,7 @@ playerctl
 grim
 slurp
 gpu-screen-recorder
+ffmpeg
 # Power profiles (jos power), Bluetooth (bar click opens bluetui)
 power-profiles-daemon
 bluez

@@ -20,7 +20,7 @@ import (
 // Options are the remembered choices. The state file is plain KEY=value lines,
 // so bin/jos-record can read it with the shell's "." command.
 type Options struct {
-	What      string // "region" or "screen"
+	What      string // "region", "screen" or "audio"
 	Desktop   bool
 	Mic       bool
 	Webcam    string // "off", "small", "medium" or "large"
@@ -64,7 +64,7 @@ func Load(path string) Options {
 		}
 		switch k {
 		case "what":
-			if v == "region" || v == "screen" {
+			if slices.Contains(whats, v) {
 				o.What = v
 			}
 		case "desktop":
@@ -110,7 +110,7 @@ func Camera() string {
 }
 
 var (
-	whats = []string{"region", "screen"}
+	whats = []string{"region", "screen", "audio"}
 	sizes = []string{"off", "small", "medium", "large"}
 )
 
@@ -222,8 +222,11 @@ func (m *Model) Render(w, h int) string { return m.render(w, h) }
 func (m *Model) value(r row) string {
 	switch r {
 	case rWhat:
-		if m.o.What == "screen" {
+		switch m.o.What {
+		case "screen":
 			return "full screen"
+		case "audio":
+			return "audio only (mic + system, two tracks)"
 		}
 		return "area (drag it after Enter)"
 	case rDesktop:

@@ -92,7 +92,7 @@ keys, tokens) into the repo. `jos sync` skips the pull when the checkout has unc
 | `jos power` | Battery, power profile; charge limit: row 0, h / l change it | Super Ctrl P |
 | `jos drives` | USB drives: mount, unmount, eject | Super Ctrl U |
 | `jos agents` | Claude accounts usage and switching | Super Ctrl X |
-| `jos record` | Options before a screen recording (`jos-record` records) | Alt Print |
+| `jos record` | Options before a screen recording; What: area, full screen or audio only (`jos-record` records; `jos-record audio` = mic + system sound, two Opus tracks in one `.mka` in `~/Videos`) | Alt Print |
 | `jos vpn`, `jos tailscale` | VPN and Tailscale (only with those extras on) | Super Ctrl V |
 | `jos extras` | Optional software | launcher: Extras |
 | `jos update` | Arch news, pacman and AUR update, reboot and firmware check | launcher: Update system |

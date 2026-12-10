@@ -4,13 +4,14 @@
 #   jos-record go              start with the saved options (the popup calls this)
 #   jos-record screen          start now: full screen, saved options, no popup
 #   jos-record region          start now: pick a region, saved options, no popup
+#   jos-record audio           start now: audio only (see start_audio)
 #   jos-record start [WHAT] [KEY=VALUE...]   start with the saved options, changed by
-#                              what= region|screen, region=WxH+X+Y (skips the picker),
+#                              what= region|screen|audio, region=WxH+X+Y (skips the picker),
 #                              desktop= mic= countdown= cursor= 1|0, webcam= off|small|medium|large
 #   jos-record --stop          stop if recording
 #   jos-record --status        print Waybar JSON (empty text = hidden)
 # Options are saved by the popup in ~/.local/state/just-os/record.
-# Files go to ~/Videos. Bar module signal: RTMIN+10.
+# Files go to ~/Videos (audio too). Bar module signal: RTMIN+10.
 dir=${XDG_RUNTIME_DIR:-/tmp}
 pidfile=$dir/jos-record.pid
 campid=$dir/jos-record.cam
@@ -88,16 +89,50 @@ overlay() { # size ax ay aw ah
     sleep 0.5                         # let the window settle before the recorder starts
 }
 
+# Audio only: the microphone and the system sound (what the speakers play, so
+# the other side of a call) in one Matroska file with two Opus tracks, in this
+# order: track 1 "mic", track 2 "system". Matroska, not Ogg: several Opus streams
+# in one Ogg file are poorly supported (ffmpeg and most players read only one),
+# while ffmpeg, whisper tooling and mpv/VLC all handle Matroska tracks.
+# Mono 48 kHz, 32 kbit/s per track. The default devices are read at the start;
+# if they change during the recording, the recording keeps the old ones.
+start_audio() {
+    mic=$(pactl get-default-source) sink=$(pactl get-default-sink)
+    [ -n "$mic" ] && [ -n "$sink" ] || { note "No audio device found"; exit 1; }
+    mkdir -p "$out"
+    file=$out/audio-$(date +%Y%m%d-%H%M%S).mka
+    printf '%s' "$file" > "$dir/jos-record.file"
+    setsid ffmpeg -nostdin -hide_banner -loglevel error \
+        -f pulse -i "$mic" -f pulse -i "$sink.monitor" \
+        -map 0:a -map 1:a -ac 1 -ar 48000 -c:a libopus -b:a 32k -application voip \
+        -metadata:s:a:0 title=mic -metadata:s:a:0 language=eng \
+        -metadata:s:a:1 title=system -metadata:s:a:1 language=eng \
+        "$file" >/dev/null 2>&1 &
+    echo $! > "$pidfile"
+    sleep 0.5
+    if ! running; then
+        rm -f "$pidfile"
+        note "Audio recording failed to start"
+        exit 1
+    fi
+    refresh
+    note "Recording audio" "mic and system sound"
+    ( while kill -0 "$(cat "$pidfile" 2>/dev/null)" 2>/dev/null; do sleep 1; done; refresh ) >/dev/null 2>&1 &
+    exit 0
+}
+
 start() {
     # Saved options, then the command line on top.
     what=region desktop=1 mic=0 webcam=off countdown=0 cursor=1 region=
     [ -f "$state" ] && . "$state"
     for a in "$@"; do
         case $a in
-        region | screen) what=$a ;;
+        region | screen | audio) what=$a ;;
         what=* | region=* | desktop=* | mic=* | webcam=* | countdown=* | cursor=*) eval "${a%%=*}=\${a#*=}" ;;
         esac
     done
+
+    [ "$what" = audio ] && start_audio
 
     mkdir -p "$out"
     file=$out/recording-$(date +%Y%m%d-%H%M%S).mp4
@@ -166,7 +201,7 @@ go)
     stop && exit 0
     sleep 0.3                         # the popup is closing
     start ;;
-screen | region)
+screen | region | audio)
     stop && exit 0
     start "$@" ;;
 start)
@@ -177,6 +212,6 @@ start)
     stop && exit 0
     exec jos-popup jos record ;;
 *)
-    echo "usage: jos-record [go|screen|region|start ...|--stop|--status]" >&2
+    echo "usage: jos-record [go|screen|region|audio|start ...|--stop|--status]" >&2
     exit 2 ;;
 esac

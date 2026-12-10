@@ -99,9 +99,9 @@ last, and no update ever writes to it. Your top-level files (`~/.bashrc`,
 | Super Ctrl D / P / U | Displays / Power and charge limit / USB drives |
 | Super Ctrl L | Lock |
 | Super Shift S | Screenshot of an area |
-| Alt Print | Record the screen (options first) |
+| Alt Print | Record the screen, or audio only (options first) |
 
-Rare actions have no key; find them in the launcher.
+Rare actions have no key; find them in the launcher (for example "Record audio": microphone and system sound as two tracks in one `.mka` file in `~/Videos`).
 
 Claude Code knows just-os: a `just-os` skill is installed for it (a link to `/usr/share/just-os/claude/skills/just-os`, refreshed by updates).
 

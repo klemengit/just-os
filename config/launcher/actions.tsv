@@ -18,6 +18,7 @@ Mirror displays	󰍺	jos-mirror	Toggle
 Laptop screen on/off	󰌢	jos-laptop-screen	Toggle
 Screenshot	󰹑	omasnap --capture-region	Capture
 Record screen…	󰻃	jos-record	Capture
+Record audio	󰍬	jos-record audio	Capture
 Clipboard history	󰅌	jos-clipboard	Capture
 Install package	󰏖	jos-popup jos-menu --job install	Install
 Install AUR package	󰣇	jos-popup jos-menu --job aur	Install
