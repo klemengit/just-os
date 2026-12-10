@@ -1,0 +1,44 @@
+End-to-end VM test: installs the just-os ISO in QEMU, boots the new system
+and checks what a user meets first. One command:
+
+    tests/vm/run [--iso PATH] [--keep] [--reuse RUNDIR] [--mem 8G]
+
+It writes out/vm-test/<time>/report.html: a pass/fail table and the
+screenshots (embedded, the page needs nothing else). The run takes about
+20 to 30 minutes, most of it the install. It runs as one capped job
+(systemd-run: 10G memory, 4 CPUs, nice 10); the VM gets 8G by default, the
+amount the package download during the wizard needs (6 GiB free).
+
+Needs: qemu-system-x86_64 with KVM, edk2-ovmf (UEFI firmware), tesseract
+(reads the screen to know which screen is up), python3 with python-pillow,
+openssh, git. The ISO: the newest out/just-os-*-x86_64.iso unless --iso.
+
+What it does:
+
+1. Boots the ISO and answers the wizard with QMP key presses (QMP = QEMU's
+   control socket), a screenshot of each screen: network, disk, mode, names,
+   password, time zone, "Your setup" (git name and email), summary. Answers:
+   computer josvm, user tester, password jostest1 (also the disk password),
+   git "VM Tester <vm@example.com>", whole disk /dev/vda.
+2. Waits for the end screen (step times), presses r.
+3. Boots the installed disk (a copy-on-write layer over it, so --reuse
+   starts from the fresh install again), types the disk password, waits
+   for the Hyprland bar.
+4. Opens a terminal (Super Return) and types one line that fetches and runs
+   guest/stage1.sh from the test's HTTP server (the host is 10.0.2.2 in
+   QEMU's user network). Stage 1 runs `jos sync` of the fixture jos-home
+   (fixture-home/, served as a git repo over HTTP), saves `hyprctl binds`
+   right after it, then `jos extras add ssh --commit` and adds a throwaway
+   key (made in the run folder) to ~/.ssh/authorized_keys.
+5. Presses Super F12 (the fixture's user.lua binds it to touch a marker
+   file), then checks over ssh: git identity, the bind and the marker,
+   configerrors, sshd and the ufw rules, $BROWSER, `gh auth status`,
+   `jos self-update --dry-run`.
+
+ssh: QEMU forwards a local port to the VM's port 22. The VM sees the
+connection come from 10.0.2.2, inside 10.0.0.0/8, so the ssh extra's rule
+for private networks lets it in, as it would on a home network. The
+tailscale0 rule is only checked to exist.
+
+--keep keeps the VM disks of the run; --reuse RUNDIR skips the install and
+boots that run's disk (for working on the checks after the install).

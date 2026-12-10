@@ -1,0 +1,9 @@
+#!/bin/sh
+# End-to-end VM test of just-os: installs the ISO in QEMU, boots it, checks.
+#   tests/vm/run [--iso PATH] [--keep] [--reuse RUNDIR] [--mem 8G]
+# Report: out/vm-test/<time>/report.html. See tests/vm/README.
+# Runs capped (10G memory, 4 CPUs) and nice, as one job.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+exec systemd-run --user --scope -q -p MemoryMax=10G -p CPUQuota=400% \
+    nice -n 10 python3 "$here/vmtest.py" "$@"
