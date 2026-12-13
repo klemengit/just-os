@@ -18,6 +18,8 @@ pipewire
 pipewire-pulse
 pipewire-alsa
 wireplumber
+# Firmware for the sound chip in newer Intel laptops (without it: no sound at all)
+sof-firmware
 # Keys for brightness and media; screenshots and screen recording
 brightnessctl
 playerctl
@@ -61,6 +63,8 @@ pacman-contrib
 # Firmware updates (shown by jos update) and drives (udisks2)
 fwupd
 udisks2
+# Thunderbolt docks and devices: authorizes them (starts by itself when needed)
+bolt
 # USB drives: automount with a notification; jos drives
 udiskie
 # Clipboard history (jos-clipboard)
