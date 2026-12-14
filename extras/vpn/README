@@ -1,1 +1,1 @@
-Work VPN (GlobalProtect): openconnect plus gpconnect for the SAML login. Gives `jos vpn` (Super+Ctrl+V, launcher Setup > VPN) and the shield icon in the bar.
+Work VPN (GlobalProtect): openconnect plus gpconnect for the SAML login. Gives `jos vpn` (Super+Ctrl+V, launcher Setup > VPN) and the shield icon in the bar. gpconnect is cloned to `~/.local/share/gpconnect-src`; `~/.local/share/gpconnect` is its data folder (login cookies), which removing the extra never deletes.
