@@ -101,7 +101,8 @@ keys, tokens) into the repo. `jos sync` skips the pull when the checkout has unc
 | `jos sync` | Apply jos-home | none |
 | `jos install` | Installer on the live USB only | none |
 
-Popups come from `jos-popup CMD` (floating window; the same key again closes it). The charge limit is
+Popups come from `jos-popup CMD` (floating window; the same key again closes it).
+A new popup replaces the open one, unless that one was moved into the grid (Super T). The charge limit is
 saved in `/etc/just-os/charge-limit` and put back at boot. `jos update --dry-run` prints the commands
 only. Most TUIs take `--demo` (fake data, changes nothing). Full key tables: `jos/README.md` of the repo.
 
@@ -114,7 +115,7 @@ Optional software, off by default, in `/usr/share/just-os/extras/NAME/`.
   `add` and `remove` offer a `git commit` of the extras file in jos-home and never push.
 - Layout of an extra: `README` (its first line is the description shown in the list), `packages`
   (one per line; AUR names are fine), optional `setup/NN-*.sh` (run once as the user on switch-on),
-  optional `uninstall/NN-*.sh`, optional `actions.tsv` (launcher lines shown only while it is on).
+  optional `update/NN-*.sh` (run on every sync), optional `uninstall/NN-*.sh`, optional `actions.tsv` (launcher lines shown only while it is on).
 - Records: `~/.local/state/just-os/extras` (enabled list), `~/.local/state/just-os/extras.d/NAME.pkgs`
   (packages the extra brought in; used by remove), `~/.local/state/just-os/setup-done`.
 - Extras that open firewall ports do it in their `setup/` with `sudo ufw allow ...` (comment `jos ssh`,
@@ -133,10 +134,12 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
   it runs, because `hyprctl binds` cannot say. `jos-keybindings` (Super Alt K) and the launcher read it.
   A bind in `user.lua` gets this automatically. Pass your own `{ description = "..." }` to override.
 - Keys: Super Space launcher, Super Alt Space system menu, Super Return terminal, Super W or Q close,
-  Super 1-9 and 0 workspace (Shift moves the window), Super H/J/K/L move window to that screen,
+  Alt Tab / Alt Shift Tab next/previous window on this workspace, Super T floating or in the grid,
+  Super left/right drag move/resize a window, Super 1-9 and 0 workspace (Shift moves the window), Super H/J/K/L move window to that screen,
   Super Ctrl L lock, Super Shift S screenshot of an area, Super Alt V clipboard history,
   Super Ctrl T light/dark, Super Ctrl Shift N nightlight, Super B browser (Brave Origin),
   Super Shift T btop scratchpad, Super Shift M exit Hyprland.
+- Focus follows clicks only, not the mouse (`follow_mouse = 2`, `float_switch_override_focus = 0`).
 - Launcher actions: lines `name<TAB>icon<TAB>command<TAB>category` merged in this order: default
   `/usr/share/just-os/launcher/actions.tsv`, then enabled extras' `actions.tsv`, then
   `~/.config/just-os/actions.tsv`. The same name replaces the earlier line. Real tabs, `#` comments.
