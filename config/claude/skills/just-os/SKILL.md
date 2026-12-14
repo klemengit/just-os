@@ -118,7 +118,8 @@ Optional software, off by default, in `/usr/share/just-os/extras/NAME/`.
 - Records: `~/.local/state/just-os/extras` (enabled list), `~/.local/state/just-os/extras.d/NAME.pkgs`
   (packages the extra brought in; used by remove), `~/.local/state/just-os/setup-done`.
 - Extras that open firewall ports do it in their `setup/` with `sudo ufw allow ...` (comment `jos ssh`,
-  `localsend`) and remove them in `uninstall/`. Docker published ports bypass ufw.
+  `localsend`) and remove them in `uninstall/`. The docker extra closes
+  published ports to other machines (`ufw-docker`); open one with `sudo ufw-docker allow CONTAINER PORT`.
 
 ## Key bindings and the launcher
 
