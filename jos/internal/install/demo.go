@@ -90,7 +90,8 @@ func (Demo) Disks() ([]Disk, error) {
 }
 
 func (Demo) CheckESP(esp string) (ESPInfo, error) {
-	return ESPInfo{Free: 1800 << 20, Limine: true}, nil
+	return ESPInfo{Free: 1800 << 20, Size: 2 * GiB, Kernel: true, Limine: true,
+		Dirs: []string{"BOOT", "Microsoft", "limine"}, Kernels: []string{"vmlinuz-linux"}}, nil
 }
 
 func (Demo) CheckLUKS(part, password string) ([]string, error) {

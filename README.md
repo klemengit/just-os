@@ -58,7 +58,10 @@ back. You can install in four ways:
 
 - **Whole disk:** erases the disk.
 - **One partition:** keeps the other partitions and adds just-os next to the
-  boot loaders already on the disk.
+  boot loaders already on the disk. If that boot partition is full or holds
+  another system's kernels, the wizard can erase it instead (it lists what is
+  on it and asks you to type its name; this removes other systems' boot
+  loaders, Windows too).
 - **cfdisk:** edit the partitions first.
 - **Reinstall:** reinstalls just-os and keeps `/home`.
 

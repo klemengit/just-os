@@ -56,9 +56,24 @@ func (s *Sys) CheckESP(esp string) (ESPInfo, error) {
 		return info, err
 	}
 	info.Free = int64(st.Bavail) * int64(st.Bsize)
+	info.Size = int64(st.Blocks) * int64(st.Bsize)
 	_, e1 := os.Stat(filepath.Join(tmp, "vmlinuz-linux"))
 	_, e2 := os.Stat(filepath.Join(tmp, "limine.conf"))
 	info.Kernel, info.Limine = e1 == nil, e2 == nil
+	if ents, err := os.ReadDir(filepath.Join(tmp, "EFI")); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				info.Dirs = append(info.Dirs, e.Name())
+			}
+		}
+	}
+	if ents, err := os.ReadDir(tmp); err == nil {
+		for _, e := range ents {
+			if !e.IsDir() && strings.HasPrefix(e.Name(), "vmlinuz") {
+				info.Kernels = append(info.Kernels, e.Name())
+			}
+		}
+	}
 	return info, nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const lsblkJSON = `{"blockdevices":[
@@ -95,20 +96,40 @@ func TestValidEmail(t *testing.T) {
 }
 
 func TestESPVerdict(t *testing.T) {
-	if ok, _ := ESPVerdict(ESPInfo{Free: 2 * GiB}, false); !ok {
+	if ok, _ := ESPVerdict(ESPInfo{Free: 2 * GiB}, false, false); !ok {
 		t.Error("roomy esp")
 	}
-	if ok, _ := ESPVerdict(ESPInfo{Free: GiB / 2}, false); ok {
+	if ok, _ := ESPVerdict(ESPInfo{Free: GiB / 2}, false, false); ok {
 		t.Error("small esp")
 	}
-	if ok, _ := ESPVerdict(ESPInfo{Free: 2 * GiB, Kernel: true}, false); ok {
+	if ok, _ := ESPVerdict(ESPInfo{Free: 2 * GiB, Kernel: true}, false, false); ok {
 		t.Error("taken esp")
 	}
-	if ok, _ := ESPVerdict(ESPInfo{Free: 0, Kernel: true, Limine: true}, true); !ok {
+	if ok, _ := ESPVerdict(ESPInfo{Free: 0, Kernel: true, Limine: true}, true, false); !ok {
 		t.Error("old just-os esp in reinstall")
 	}
-	if ok, _ := ESPVerdict(ESPInfo{Free: 0, Kernel: true, Limine: true}, false); ok {
+	if ok, _ := ESPVerdict(ESPInfo{Free: 0, Kernel: true, Limine: true}, false, false); ok {
 		t.Error("limine.conf only counts in reinstall")
+	}
+}
+
+// Erasing the boot partition is not blocked by what is on it or by its free
+// space, only by the size of the partition.
+func TestESPVerdictClear(t *testing.T) {
+	full := ESPInfo{Size: 2 * GiB, Free: 10 << 20, Kernel: true, Dirs: []string{"Microsoft"}}
+	for _, re := range []bool{false, true} {
+		if ok, why := ESPVerdict(full, re, true); !ok {
+			t.Errorf("reinstall=%v: a full partition can be erased: %s", re, why)
+		}
+	}
+	if ok, _ := ESPVerdict(ESPInfo{Size: 100 << 20, Free: 90 << 20}, false, true); ok {
+		t.Error("a 100 MiB partition is too small, however empty")
+	}
+	if ok, _ := ESPVerdict(ESPInfo{Size: GiB / 2}, true, true); ok {
+		t.Error("512 MiB is too small")
+	}
+	if ok, _ := ESPVerdict(ESPInfo{Size: GiB}, false, true); !ok {
+		t.Error("1 GiB is enough")
 	}
 }
 
@@ -152,6 +173,18 @@ func TestEnv(t *testing.T) {
 		t.Errorf("%v", e)
 	}
 
+	if e["JOS_CLEAR_ESP"] != "0" {
+		t.Errorf("the boot partition is kept unless asked: %v", e)
+	}
+	a.ClearESP = true
+	if e = envMap(a.Env()); e["JOS_CLEAR_ESP"] != "1" || e["JOS_ESP"] != "/dev/vda1" || e["JOS_CONFIRM"] != "/dev/vda3" {
+		t.Errorf("%v", e)
+	}
+	a.Mode, a.ESP = "disk", ""
+	if e = envMap(a.Env()); e["JOS_CLEAR_ESP"] != "" || e["JOS_ESP"] != "" {
+		t.Errorf("a whole disk has no JOS_CLEAR_ESP: %v", e)
+	}
+	a.Mode, a.ESP, a.ClearESP = "part", "/dev/vda1", false
 	a.Mode, a.ExistingPass, a.SamePass = "reinstall", "old", true // the old password wins, "same" is not asked
 	e = envMap(a.Env())
 	if e["JOS_MODE"] != "reinstall" || e["JOS_LUKS_PASSWORD"] != "old" || e["JOS_CONFIRM"] != "/dev/vda3" {
@@ -215,5 +248,143 @@ func TestKeymapFor(t *testing.T) {
 	}
 	if got := KeymapFor("xx", data, none); got != "us" {
 		t.Error(got)
+	}
+}
+
+// A boot partition that can be kept, with something on it.
+type roomyESP struct{ Demo }
+
+func (roomyESP) CheckESP(string) (ESPInfo, error) {
+	return ESPInfo{Free: 1800 << 20, Size: 2 * GiB, Dirs: []string{"Microsoft", "BOOT"}}, nil
+}
+
+func bootModel(t *testing.T, be Backend) *Model {
+	m := New(be, true, time.Now())
+	if err := m.Load(); err != nil {
+		t.Fatal(err)
+	}
+	m.step, m.disk = stDisk, m.disks[0]
+	return m
+}
+
+func typeIn(m *Model, s string) {
+	m.bootIn = s
+	m.diskEnter()
+}
+
+// Part mode: the boot partition is kept unless the user chooses to erase it
+// and then types its name; a wrong name changes nothing.
+func TestBootScreenPart(t *testing.T) {
+	m := bootModel(t, roomyESP{})
+	m.dsub, m.pCur = dPart, 1 // /dev/vda2, an ext4 partition
+	m.diskEnter()
+	if m.dsub != dBoot || m.clearESP || m.pend != "part" {
+		t.Fatalf("no boot screen: sub %d clear %v pend %q", m.dsub, m.clearESP, m.pend)
+	}
+	if !strings.Contains(m.Render(100, 34), "Microsoft") {
+		t.Error("the screen does not say what is on the partition")
+	}
+	m.bootCur = 1 // erase
+	m.diskEnter()
+	if m.dsub != dBootAsk || m.clearESP {
+		t.Fatalf("erasing needs its own question: sub %d clear %v", m.dsub, m.clearESP)
+	}
+	typeIn(m, "/dev/vda")
+	if m.clearESP || m.dsub != dBootAsk || m.step != stDisk {
+		t.Fatalf("a wrong name must change nothing: sub %d clear %v", m.dsub, m.clearESP)
+	}
+	typeIn(m, "/dev/vda1")
+	if !m.clearESP || m.mode != "part" || m.step != stNames {
+		t.Fatalf("typed name: clear %v mode %q step %d", m.clearESP, m.mode, m.step)
+	}
+	if e := envMap(m.answers().Env()); e["JOS_CLEAR_ESP"] != "1" || e["JOS_ESP"] != "/dev/vda1" {
+		t.Errorf("%v", e)
+	}
+	m.step, m.confirm = stSummary, ""
+	out := m.Render(100, 34)
+	if !strings.Contains(out, "ERASED") || !strings.Contains(out, "/dev/vda1 boot partition, formatted") ||
+		!strings.Contains(out, "Microsoft") {
+		t.Errorf("the summary does not show the erase:\n%s", out)
+	}
+}
+
+// Keeping is the default: Enter on the first choice leaves it off.
+func TestBootScreenKeep(t *testing.T) {
+	m := bootModel(t, roomyESP{})
+	m.dsub, m.pCur = dPart, 1
+	m.diskEnter()
+	if m.bootCur != 0 {
+		t.Fatal("the cursor should start on keeping it")
+	}
+	m.diskEnter()
+	if m.clearESP || m.mode != "part" || m.step != stNames {
+		t.Fatalf("clear %v mode %q step %d", m.clearESP, m.mode, m.step)
+	}
+	if e := envMap(m.answers().Env()); e["JOS_CLEAR_ESP"] != "0" {
+		t.Errorf("%v", e)
+	}
+	m.step, m.confirm = stSummary, ""
+	if out := m.Render(100, 34); !strings.Contains(out, "reused, not formatted") || strings.Contains(out, "formatted;") {
+		t.Errorf("the summary:\n%s", out)
+	}
+	// Back out of the screen: nothing stays chosen.
+	m = bootModel(t, roomyESP{})
+	m.dsub, m.pCur = dPart, 1
+	m.diskEnter()
+	m.bootCur = 1
+	m.diskEnter()
+	typeIn(m, "/dev/vda1")
+	m.gotoStep(stDisk, true)
+	if m.mode != "" || m.dsub != dPart {
+		t.Fatalf("back: mode %q sub %d", m.mode, m.dsub)
+	}
+	m.diskEnter() // pick the same partition again
+	if m.clearESP {
+		t.Error("an earlier choice to erase must not carry over")
+	}
+}
+
+// The demo's boot partition holds other kernels, so it cannot be kept; erasing
+// it works, and only after typing its name. Reinstall asks for the disk
+// password after the boot screen.
+func TestBootScreenBlockedAndReinstall(t *testing.T) {
+	m := bootModel(t, Demo{})
+	m.dsub, m.pCur = dPart, 1
+	m.diskEnter()
+	if m.dsub != dBoot || m.espWhy == "" || m.clearWhy != "" {
+		t.Fatalf("sub %d keep %q erase %q", m.dsub, m.espWhy, m.clearWhy)
+	}
+	m.diskEnter() // keep it: refused
+	if m.dsub != dBoot || m.step != stDisk || len(m.note) == 0 {
+		t.Fatalf("a boot partition that cannot be kept must stay on the screen: sub %d", m.dsub)
+	}
+	m = bootModel(t, Demo{})
+	m.dsub, m.pCur = dPart, 2 // /dev/vda3, encrypted
+	m.diskEnter()
+	m.kCur = 1 // reinstall
+	m.diskEnter()
+	if m.dsub != dBoot || m.pend != "reinstall" || m.espWhy != "" {
+		t.Fatalf("reinstall keeps the old just-os boot files: sub %d pend %q keep %q", m.dsub, m.pend, m.espWhy)
+	}
+	m.bootCur = 1
+	m.diskEnter()
+	typeIn(m, "/dev/vda1")
+	if m.dsub != dPass || !m.clearESP || m.mode != "" {
+		t.Fatalf("sub %d clear %v mode %q", m.dsub, m.clearESP, m.mode)
+	}
+	// Esc from the password goes back to the boot screen and drops the choice.
+	m.diskKey("esc")
+	if m.dsub != dBoot {
+		t.Fatalf("esc: sub %d", m.dsub)
+	}
+	// A partition that is too small cannot be erased either.
+	m = bootModel(t, Demo{})
+	m.disk.Parts[0].Size = 100 << 20
+	m.dsub, m.pCur = dPart, 1
+	m.diskEnter()
+	m.bootCur = 1
+	m.diskEnter()
+	if m.dsub != dBoot || m.clearWhy == "" {
+		t.Fatalf("a 100 MiB boot partition must not be erased: sub %d", m.dsub)
 	}
 }

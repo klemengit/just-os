@@ -74,9 +74,12 @@ func (d Disk) ESPs() []Part {
 
 // ESPInfo is what mounting a boot partition read-only showed.
 type ESPInfo struct {
-	Free   int64
-	Kernel bool // vmlinuz-linux at its root: another Arch install keeps kernels there
-	Limine bool // limine.conf at its root: old just-os boot files
+	Free    int64
+	Size    int64    // the partition's size (what clearing it is measured by)
+	Kernel  bool     // vmlinuz-linux at its root: another Arch install keeps kernels there
+	Limine  bool     // limine.conf at its root: old just-os boot files
+	Dirs    []string // the folders under EFI/: one per boot loader (Microsoft, limine, ...)
+	Kernels []string // vmlinuz* files at its root
 }
 
 // Item is one entry of a pick list.
@@ -325,6 +328,7 @@ type Answers struct {
 	Disk         string
 	Part         string
 	ESP          string
+	ClearESP     bool // format the boot partition (part and reinstall only)
 	Hostname     string
 	User         string
 	Password     string
@@ -357,7 +361,11 @@ func (a Answers) Env() []string {
 	}
 	env := []string{"JOS_MODE=" + a.Mode, "JOS_DISK=" + a.Disk}
 	if a.Mode != "disk" {
-		env = append(env, "JOS_PART="+a.Part, "JOS_ESP="+a.ESP)
+		clear := "0"
+		if a.ClearESP {
+			clear = "1"
+		}
+		env = append(env, "JOS_PART="+a.Part, "JOS_ESP="+a.ESP, "JOS_CLEAR_ESP="+clear)
 	}
 	return append(env,
 		"JOS_HOSTNAME="+a.Hostname,
@@ -386,8 +394,16 @@ func MaskEnv(env []string) []string {
 	return out
 }
 
-// ESPVerdict decides whether a boot partition can be reused without formatting.
-func ESPVerdict(i ESPInfo, reinstall bool) (ok bool, why string) {
+// ESPVerdict decides whether a boot partition can be used. Kept as it is, it
+// needs free room and no other Arch kernels. Cleared (formatted), only its
+// own size counts: whatever is on it goes.
+func ESPVerdict(i ESPInfo, reinstall, clear bool) (ok bool, why string) {
+	if clear {
+		if i.Size < MinESPFree {
+			return false, fmt.Sprintf("the partition is only %s, it needs 1 GiB for kernels and snapshot boot entries", Human(i.Size))
+		}
+		return true, ""
+	}
 	if reinstall && i.Limine {
 		return true, ""
 	}

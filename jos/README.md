@@ -55,6 +55,11 @@ of connected monitors ("desk") in `~/.config/hypr/monitor-layout.lua`,
 reloads Hyprland and undoes it unless kept within 10 s. Brightness applies at
 once: `brightnessctl` for the laptop, `ddcutil` for external monitors (read in
 the background; "not supported" when the monitor does not answer DDC/CI).
+The rows stay where they are whatever the state (header, canvas, one row for
+monitors that are off or mirroring, settings, status, help; the keys overlay
+covers the rows below the canvas), and the canvas keeps its scale and place
+while the layout still fits; it refits when the monitors plugged in or the
+window change, or when the layout no longer fits or becomes far too small.
 Flags: `--demo`, `--once` (`--size=WxH`, default 72x22), `--timing`.
 
 | Key | Action |
@@ -162,10 +167,17 @@ partition of at least 20 GiB and keep the others (reuses the existing boot
 partition without formatting it, if it has 1 GiB free and no other Arch
 kernels); edit partitions first with cfdisk; for an encrypted partition,
 "Reinstall, keep my files" (asks for the current disk password, keeps `@home`).
+In both partition choices a boot partition screen follows: keep it (default), or
+erase it. Erasing lists what is on it (the folders under `EFI/`, any kernels),
+needs only a partition of 1 GiB or more (not free space), asks to type the
+partition path, and removes the boot loaders of every other system on it
+(Windows too); the summary shows it as ERASED. Without a boot partition that
+can be kept, erasing is the only way on.
 
 The window only asks. `install/jos-install` of the repo does the work: it gets
 the answers as `JOS_*` environment variables (`JOS_MODE` = `disk`, `part` or
-`reinstall`, `JOS_DISK`, `JOS_PART`, `JOS_ESP`, `JOS_HOSTNAME`, `JOS_USER`,
+`reinstall`, `JOS_DISK`, `JOS_PART`, `JOS_ESP`, `JOS_CLEAR_ESP` (`1` formats the boot partition; `0` in part and
+reinstall), `JOS_HOSTNAME`, `JOS_USER`,
 `JOS_PASSWORD`, `JOS_LUKS_PASSWORD`, `JOS_TIMEZONE`, `JOS_XKB_LAYOUT`,
 `JOS_HOME_URL`, `JOS_GIT_NAME` and `JOS_GIT_EMAIL` (optional, written as the user's
 global git config), `JOS_CONFIRM`). Its `==> ` lines become the progress list; other

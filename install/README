@@ -53,7 +53,14 @@ A whole disk gets a 2 GiB boot partition and an encrypted btrfs (@, @home,
 @log, @pkg, @snapshots). The boot partition is mounted with fmask=0077,dmask=0077 (genfstab copies
 that into fstab), so only root reads /boot. In one partition, the disk's EFI partition is reused
 without formatting (it needs 1 GiB free) and Limine is added next to the boot
-loaders already there. A reinstall rebuilds every subvolume but @home and
+loaders already there. The wizard also offers to erase that boot partition
+(off by default; `JOS_CLEAR_ESP=1` for jos-install): it shows what is on it
+(the folders under EFI/ and any kernels) and asks you to type its name. It is
+then formatted like the one of a whole disk, with no check of its free space,
+only that it is at least 1 GiB, and the boot loaders of every other system on
+it (Windows too) are gone. jos-install formats only a partition with the EFI
+type on the chosen disk that is not mounted and not on the live USB, and leaves
+other systems' firmware boot entries alone (it names them). A reinstall rebuilds every subvolume but @home and
 creates the user again with the same uid. Then: the packages, Limine (main and
 LTS kernel), snapper with snap-pac, the boot screen with the password box
 (27-boot-splash.sh), tty1 autologin into Hyprland, the Wi-Fi networks joined

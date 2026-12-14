@@ -27,11 +27,13 @@ const (
 
 // Sub-screens of step 1.
 const (
-	dPick = iota // which disk
-	dMode        // erase it, one partition, or cfdisk
-	dPart        // which partition
-	dKind        // encrypted partition: erase it or reinstall
-	dPass        // the current disk password (reinstall)
+	dPick    = iota // which disk
+	dMode           // erase it, one partition, or cfdisk
+	dPart           // which partition
+	dKind           // encrypted partition: erase it or reinstall
+	dPass           // the current disk password (reinstall)
+	dBoot           // keep the boot partition, or erase it
+	dBootAsk        // type its name to erase it
 )
 
 type (
@@ -78,6 +80,12 @@ type Model struct {
 	dCur, mCur, pCur, kCur int
 	disk                   Disk
 	part, esp              Part
+	espInfo                ESPInfo
+	espWhy, clearWhy       string // why it cannot be kept, why it cannot be erased; empty: can
+	clearESP               bool   // erase (format) the boot partition
+	pend                   string // "part" or "reinstall": where the boot screen leads
+	bootCur                int
+	bootIn                 string
 	mode                   string // "", "disk", "part" or "reinstall"
 	luksIn                 string
 	existing               string // reinstall: the checked disk password
@@ -224,6 +232,7 @@ func (p *picker) selShown() string {
 func (m *Model) answers() Answers {
 	return Answers{
 		Mode: m.mode, Disk: m.disk.Path, Part: m.part.Path, ESP: m.esp.Path,
+		ClearESP: m.clearESP && m.mode != "disk",
 		Hostname: m.host, User: m.user, Password: m.pw,
 		SamePass: m.same, DiskPassword: m.lpw, ExistingPass: m.existing,
 		Timezone: m.zone.sel, Layout: m.kbd.sel, HomeURL: strings.TrimSpace(m.home),
@@ -346,8 +355,11 @@ func (m *Model) waitCmd() tea.Cmd {
 func (m *Model) field() *string {
 	switch m.step {
 	case stDisk:
-		if m.dsub == dPass {
+		switch m.dsub {
+		case dPass:
 			return &m.luksIn
+		case dBootAsk:
+			return &m.bootIn
 		}
 	case stNames:
 		return [...]*string{&m.host, &m.user}[m.focus]
@@ -617,10 +629,10 @@ func (m *Model) diskKey(s string) (tea.Model, tea.Cmd) {
 		n = 3
 	case dPart:
 		n = len(m.disk.Parts)
-	case dKind:
+	case dKind, dBoot:
 		n = 2
 	}
-	cur := [...]*int{&m.dCur, &m.mCur, &m.pCur, &m.kCur, &m.kCur}[m.dsub]
+	cur := [...]*int{&m.dCur, &m.mCur, &m.pCur, &m.kCur, &m.kCur, &m.bootCur, &m.bootCur}[m.dsub]
 	switch s {
 	case "q":
 		if m.dsub != dPass {
@@ -645,7 +657,18 @@ func (m *Model) diskKey(s string) (tea.Model, tea.Cmd) {
 		}
 	case "esc", "shift+tab":
 		m.note = nil
-		if m.dsub > dPick {
+		switch {
+		case m.dsub == dBootAsk:
+			m.dsub = dBoot
+		case m.dsub == dBoot:
+			m.clearESP = false
+			m.dsub = dPart
+			if m.part.IsLUKS() {
+				m.dsub = dKind
+			}
+		case m.dsub == dPass:
+			m.dsub = dBoot
+		case m.dsub > dPick:
 			m.dsub--
 		}
 	case "enter":
@@ -666,7 +689,7 @@ func (m *Model) diskEnter() (tea.Model, tea.Cmd) {
 	case dMode:
 		switch m.mCur {
 		case 0:
-			m.mode, m.part, m.esp = "disk", Part{}, Part{}
+			m.mode, m.part, m.esp, m.clearESP = "disk", Part{}, Part{}, false
 			m.gotoStep(stNames, false)
 		case 1:
 			if len(m.disk.Parts) == 0 {
@@ -693,9 +716,31 @@ func (m *Model) diskEnter() (tea.Model, tea.Cmd) {
 	case dKind:
 		if m.kCur == 0 {
 			m.finishPart("part")
-		} else if m.pickESP(true) {
-			m.dsub = dPass
+		} else {
+			m.finishPart("reinstall")
 		}
+	case dBoot:
+		if m.bootCur == 0 {
+			if m.espWhy != "" {
+				m.note, m.noteRed = []string{"It cannot be kept: " + m.espWhy + ". Erase it, or press Esc to go back."}, false
+				return m, nil
+			}
+			m.clearESP = false
+			m.bootDone()
+		} else {
+			if m.clearWhy != "" {
+				m.note, m.noteRed = []string{"It cannot be erased: " + m.clearWhy + "."}, false
+				return m, nil
+			}
+			m.dsub, m.bootIn = dBootAsk, ""
+		}
+	case dBootAsk:
+		if strings.TrimSpace(m.bootIn) != m.esp.Path {
+			m.note, m.noteRed = []string{"That is not " + m.esp.Path + ". Nothing was changed."}, true
+			return m, nil
+		}
+		m.clearESP = true
+		m.bootDone()
 	case dPass:
 		if m.luksIn == "" {
 			return m, nil
@@ -711,44 +756,56 @@ func (m *Model) diskEnter() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// finishPart goes on to the boot partition screen once the disk has one.
 func (m *Model) finishPart(mode string) {
-	if m.pickESP(false) {
-		m.mode = mode
-		m.gotoStep(stNames, false)
+	if m.pickESP(mode == "reinstall") {
+		m.pend, m.dsub, m.bootCur, m.clearESP, m.bootIn = mode, dBoot, 0, false, ""
 	}
 }
 
-// pickESP looks for a boot partition on the disk that can be reused. On
-// failure it sets the note and returns false.
+// bootDone leaves the boot partition screen: to the disk password
+// (reinstall) or to the names.
+func (m *Model) bootDone() {
+	m.note = nil
+	if m.pend == "reinstall" {
+		m.dsub = dPass
+		return
+	}
+	m.mode = "part"
+	m.gotoStep(stNames, false)
+}
+
+// pickESP looks for the boot partition of the disk: the first one that can be
+// kept as it is, else the first one. It sets espWhy (why it cannot be kept)
+// and clearWhy (why it cannot be erased); both empty means either works. It
+// returns false, with a note, only when the disk has none.
 func (m *Model) pickESP(reinstall bool) bool {
 	esps := m.disk.ESPs()
 	if len(esps) == 0 {
-		m.note = []string{"This disk has no boot partition (EFI System) to reuse.",
+		m.note = []string{"This disk has no boot partition (EFI System) to use.",
 			`Press Esc, then "Edit partitions first (cfdisk)" to add one of about 2 GiB, or erase the whole disk.`}
 		m.noteRed = false
 		return false
 	}
-	first := ""
+	found := false
 	for _, e := range esps {
 		info, err := m.be.CheckESP(e.Path)
-		if err != nil {
-			if first == "" {
-				first = fmt.Sprintf("%s cannot be read (%v).", e.Path, err)
-			}
-			continue
+		keep, clear := "", ""
+		if err != nil { // unreadable (damaged, not formatted): erasing it may be the way out
+			keep = fmt.Sprintf("it cannot be read (%v)", err)
+			info = ESPInfo{}
+		} else if ok, why := ESPVerdict(info, reinstall, false); !ok {
+			keep = why
 		}
-		ok, why := ESPVerdict(info, reinstall)
-		if ok {
-			m.esp = e
-			return true
+		info.Size = e.Size
+		if ok, why := ESPVerdict(info, reinstall, true); !ok {
+			clear = why
 		}
-		if first == "" {
-			first = fmt.Sprintf("The boot partition %s cannot be reused: %s.", e.Path, why)
+		if !found || (m.espWhy != "" && keep == "") {
+			m.esp, m.espInfo, m.espWhy, m.clearWhy, found = e, info, keep, clear, true
 		}
 	}
-	m.note = []string{first, `Press Esc, then "Edit partitions first (cfdisk)" to make a better one, or erase the whole disk.`}
-	m.noteRed = false
-	return false
+	return true
 }
 
 // ---- step 7 ----
@@ -976,6 +1033,41 @@ func (m *Model) viewDisk(iw, room int) ([]string, string) {
 			out = append(out, bar(i == m.kCur)+style.Text(o[0], style.Fg, nil, i == m.kCur), "  "+muted(o[1]), "")
 		}
 		help = style.Help("j/k", "move", style.Enter, "choose", "esc", "back", "q", "quit")
+	case dBoot:
+		out = []string{bold("Boot partition  ") + fg(m.esp.Path+"  "+Human(m.esp.Size)), muted("It holds the boot loaders of the systems on this disk."), ""}
+		out = append(out, m.espContents(iw)...)
+		out = append(out, "")
+		keep, wipe := "Keep it, add just-os next to what is there", "Erase it first (format it, start empty)"
+		keepNote, wipeNote := "Nothing on it is touched.", "Removes the boot loaders of every other system on this disk, Windows too."
+		if m.espWhy != "" {
+			keepNote = "Not possible: " + m.espWhy + "."
+		}
+		if m.clearWhy != "" {
+			wipeNote = "Not possible: " + m.clearWhy + "."
+		}
+		for i, o := range [][2]string{{keep, keepNote}, {wipe, wipeNote}} {
+			why := m.espWhy
+			if i == 1 {
+				why = m.clearWhy
+			}
+			title := style.Text(o[0], style.Fg, nil, i == m.bootCur)
+			if why != "" {
+				title = muted(o[0])
+			}
+			note := muted(o[1])
+			if i == 1 && why == "" {
+				note = yellow(o[1])
+			}
+			out = append(out, bar(i == m.bootCur)+title, "  "+note, "")
+		}
+		help = style.Help("j/k", "move", style.Enter, "choose", "esc", "back", "q", "quit")
+	case dBootAsk:
+		out = []string{red("Erase the boot partition " + m.esp.Path + "?"), ""}
+		out = append(out, m.espContents(iw)...)
+		out = append(out, "", fg("It is formatted: all of this is deleted. Other systems on this disk"),
+			fg("will not start until their boot loader is installed again."), "",
+			muted("Type ")+bold(m.esp.Path)+muted(" to erase it:"), bar(true)+m.inputText(m.bootIn, false, true))
+		help = style.Help("type", "confirm", style.Enter, "erase", "esc", "back", "ctrl+c", "quit")
 	case dPass:
 		out = []string{bold("Current disk password of " + m.part.Path), muted("It is checked now, then used for the install."), ""}
 		out = append(out, bar(true)+m.inputText(m.luksIn, true, true), "",
@@ -986,6 +1078,30 @@ func (m *Model) viewDisk(iw, room int) ([]string, string) {
 		help = style.Help(style.Enter, "check", "esc", "back", "ctrl+c", "quit")
 	}
 	return append(out, m.noteLines(iw)...), help
+}
+
+// espContents says what the boot partition holds: its boot loader folders
+// (EFI/...) and the kernels at its root.
+func (m *Model) espContents(iw int) []string {
+	i := m.espInfo
+	var out []string
+	add := func(s string) {
+		for _, l := range strings.Split(ansi.Wordwrap(s, iw-2, ""), "\n") {
+			out = append(out, fg(l))
+		}
+	}
+	if len(i.Dirs) == 0 {
+		add("Boot loaders (EFI/): none found")
+	} else {
+		add("Boot loaders (EFI/): " + strings.Join(i.Dirs, ", "))
+	}
+	if len(i.Kernels) > 0 {
+		add("Kernels: " + strings.Join(i.Kernels, ", "))
+	}
+	if i.Size > 0 && i.Free > 0 {
+		out = append(out, muted(Human(i.Free)+" free of "+Human(i.Size)))
+	}
+	return out
 }
 
 // inputText draws the value of a field with the cursor.
@@ -1145,11 +1261,18 @@ func (m *Model) viewSummary(iw, room int) ([]string, string) {
 	case "disk":
 		out = append(out, kv("ERASED", style.Red, "everything on "+m.disk.Path), kv("Boot", style.Fg, "new 2 GiB boot partition"))
 	case "part":
-		out = append(out, kv("ERASED", style.Red, partLine(m.part)), kv("Boot", style.Fg, m.esp.Path+" (reused, not formatted)"))
+		out = append(out, kv("ERASED", style.Red, partLine(m.part)), m.bootSummary(kv, a))
 	case "reinstall":
 		out = append(out, kv("REBUILT", style.Red, "the system on "+m.part.Path),
 			kv("KEPT", style.Green, "/home (your files), if you use the same user name"),
-			kv("Boot", style.Fg, m.esp.Path+" (reused, not formatted)"))
+			m.bootSummary(kv, a))
+	}
+	if a.ClearESP {
+		gone := "other systems' boot loaders on it go"
+		if len(m.espInfo.Dirs) > 0 {
+			gone += ": " + strings.Join(m.espInfo.Dirs, ", ")
+		}
+		out = append(out, kv("", style.Red, gone))
 	}
 	if a.Mode != "disk" {
 		left := room - 9 - len(out)
@@ -1183,6 +1306,14 @@ func (m *Model) viewSummary(iw, room int) ([]string, string) {
 		out = append(out, "  "+yellow("That is not "+a.Confirm()+". Nothing was changed."))
 	}
 	return out, style.Help("type", "confirm", style.Enter, "start", "esc", "back", "ctrl+c", "quit")
+}
+
+// bootSummary is the summary line of the boot partition.
+func (m *Model) bootSummary(kv func(string, color.Color, string) string, a Answers) string {
+	if a.ClearESP {
+		return kv("ERASED", style.Red, a.ESP+" boot partition, formatted")
+	}
+	return kv("Boot", style.Fg, a.ESP+" (reused, not formatted)")
 }
 
 // Dur formats a duration for the progress view: 42s, 4m 12s, 1h 03m.

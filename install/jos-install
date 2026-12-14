@@ -10,6 +10,9 @@
 #   JOS_MODE disk (default: erase JOS_DISK), part (erase only JOS_PART, reuse
 #     the disk's EFI partition JOS_ESP without formatting it) or reinstall
 #     (JOS_PART holds just-os: rebuild the system, keep @home)
+#   JOS_CLEAR_ESP 1: in part and reinstall, format JOS_ESP too (default 0: keep
+#     it). This removes the boot loaders of every other system on it (Windows
+#     too); it needs a partition of the disk with the ESP type, at least 1 GiB.
 #   JOS_DISK JOS_PART JOS_ESP JOS_HOSTNAME JOS_USER JOS_PASSWORD
 #   JOS_LUKS_PASSWORD (in reinstall: the current one)
 #   JOS_TIMEZONE JOS_XKB_LAYOUT (e.g. si, fr) JOS_KEYMAP (console keymap, from
@@ -47,7 +50,7 @@ phase_times() { # how long each phase took, and the whole install
 die() { printf 'jos-install: %s\n' "$*" >&3; exit 1; }
 
 case ${1:-} in
--h | --help) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 0 ;;
+-h | --help) sed -n '2,24s/^# \{0,1\}//p' "$0"; exit 0 ;;
 ?*) [ -f "$1" ] || die "no answers file $1"; . "$1" ;;
 esac
 
@@ -109,6 +112,23 @@ if [ "$mode" != disk ]; then
     [ "$mode" != reinstall ] || [ "$(lsblk -dno FSTYPE "$JOS_PART")" = crypto_LUKS ] ||
         die "$JOS_PART is not encrypted (LUKS), so it holds no just-os to reinstall"
 fi
+# Formatting the boot partition: only a partition of this disk with the ESP type,
+# never the live USB, and big enough for kernels and snapshot boot entries.
+clear_esp=0
+case ${JOS_CLEAR_ESP:-0} in
+0) ;;
+1) if [ "$mode" != disk ]; then
+       clear_esp=1
+       [ -b "$JOS_ESP" ] && [ "$(lsblk -dno TYPE "$JOS_ESP")" = part ] &&
+           [ "$(lsblk -dno PKNAME "$JOS_ESP")" = "${JOS_DISK##*/}" ] &&
+           [ "$(lsblk -dno PARTTYPE "$JOS_ESP")" = $espguid ] ||
+           die "not formatting $JOS_ESP: it is not an EFI partition of $JOS_DISK"
+       [ "$(lsblk -dno PKNAME "$JOS_ESP")" != "$live" ] || die "$JOS_ESP is on the live USB"
+       [ "$(lsblk -bdno SIZE "$JOS_ESP")" -ge $((1 << 30)) ] ||
+           die "$JOS_ESP is under 1 GiB: too small for the boot files"
+   fi ;;
+*) die "JOS_CLEAR_ESP is 0 or 1, not $JOS_CLEAR_ESP" ;;
+esac
 ask JOS_HOSTNAME "Computer name" ""
 [[ $JOS_HOSTNAME =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]] || die "computer name: letters, digits and - only"
 ask JOS_USER "User name" ""
@@ -147,6 +167,15 @@ else
     esp=$JOS_ESP luks=$JOS_PART target=$JOS_PART
 fi
 
+esp_contents() { # the folders under EFI/ of the boot partition, read for a moment
+    local t
+    t=$(mktemp -d)
+    if mount -o ro -t vfat "$esp" "$t" 2>/dev/null; then
+        { ls -1 "$t/EFI" 2>/dev/null || true; } | paste -sd' '
+        umount "$t"
+    fi
+    rmdir "$t"
+}
 others() { # the disk's other partitions, which stay as they are
     lsblk -lpno NAME,SIZE,FSTYPE,LABEL "$JOS_DISK" | awk -v d="$JOS_DISK" -v e="$esp" -v t="$luks" \
         '$1 != d && $1 != e && $1 != t {print "             " $0 "  (kept)"}'
@@ -161,12 +190,22 @@ if [ "${JOS_CONFIRM:-}" != "$target" ]; then # (the wizard shows its own summary
         part)
             echo "  Disk       $JOS_DISK $(lsblk -dno SIZE,MODEL "$JOS_DISK")"
             echo "             $luks $(lsblk -dno SIZE "$luks") -> ERASED, becomes encrypted btrfs"
-            echo "             $esp boot (EFI) kept, not formatted; Limine is added next to what is there"
+            if [ "$clear_esp" = 1 ]; then
+                echo "             $esp boot (EFI) -> ERASED (formatted); the boot loaders of other systems on it are removed"
+                echo "             it holds now (EFI/): $(esp_contents)"
+            else
+                echo "             $esp boot (EFI) kept, not formatted; Limine is added next to what is there"
+            fi
             others ;;
         reinstall)
             echo "  Disk       $JOS_DISK $(lsblk -dno SIZE,MODEL "$JOS_DISK")"
             echo "             $luks just-os: system rebuilt, /home KEPT, disk password unchanged"
-            echo "             $esp boot (EFI) kept, the old just-os boot files replaced"
+            if [ "$clear_esp" = 1 ]; then
+                echo "             $esp boot (EFI) -> ERASED (formatted); the boot loaders of other systems on it are removed"
+                echo "             it holds now (EFI/): $(esp_contents)"
+            else
+                echo "             $esp boot (EFI) kept, the old just-os boot files replaced"
+            fi
             others ;;
         esac
         echo "  Computer   $JOS_HOSTNAME"
@@ -178,6 +217,10 @@ if [ "${JOS_CONFIRM:-}" != "$target" ]; then # (the wizard shows its own summary
     } >&3
     read -rp "Type $target to start: " JOS_CONFIRM || true
     [ "$JOS_CONFIRM" = "$target" ] || die "not confirmed, nothing changed"
+    if [ "$clear_esp" = 1 ]; then
+        read -rp "Type $esp to erase the boot partition too: " v || true
+        [ "${v:-}" = "$esp" ] || die "not confirmed, nothing changed"
+    fi
 fi
 
 # ---- install ----------------------------------------------------------------
@@ -196,6 +239,10 @@ sh "$src/install/05-mirrors.sh"
 
 umount -R /mnt 2>/dev/null || true
 cryptsetup close root 2>/dev/null || true
+if [ "$clear_esp" = 1 ]; then # before anything is erased
+    mounted=$(lsblk -no MOUNTPOINTS "$esp" | tr -d '[:space:]')
+    [ -z "$mounted" ] || die "$esp is mounted ($mounted); not formatting it"
+fi
 case $mode in
 disk)
     say "Partitioning $JOS_DISK"
@@ -246,6 +293,11 @@ mount -o "$opts,subvol=@snapshots" /dev/mapper/root /mnt/.snapshots
 if [ "$mode" = disk ]; then
     say "Making the boot partition"
     mkfs.fat -F 32 -n EFI "$esp"
+elif [ "$clear_esp" = 1 ]; then
+    say "Erasing the boot partition $esp (the boot loaders of other systems on it go)"
+    wipefs -af "$esp"
+    mkfs.fat -F 32 -n EFI "$esp"
+    udevadm settle # the new UUID must be what genfstab reads below
 fi
 # Only root reads /boot (the random seed there must not be world readable); genfstab copies these options.
 mount -t vfat -o fmask=0077,dmask=0077 "$esp" /mnt/boot
@@ -357,7 +409,7 @@ say "Installing the Limine boot loader"
 mkdir -p /mnt/boot/EFI/limine /mnt/boot/EFI/BOOT
 cp /mnt/usr/share/limine/BOOTX64.EFI /mnt/boot/EFI/limine/BOOTX64.EFI
 # firmware fallback path; on a shared EFI partition only when no other loader has it
-if [ "$mode" = disk ] || [ ! -e /mnt/boot/EFI/BOOT/BOOTX64.EFI ]; then
+if [ "$mode" = disk ] || [ "$clear_esp" = 1 ] || [ ! -e /mnt/boot/EFI/BOOT/BOOTX64.EFI ]; then
     cp /mnt/usr/share/limine/BOOTX64.EFI /mnt/boot/EFI/BOOT/BOOTX64.EFI
 fi
 cmdline="rd.luks.name=$uuid=root root=/dev/mapper/root rootflags=subvol=@ rw quiet mem_sleep_default=deep"
@@ -455,6 +507,11 @@ for n in $(efibootmgr -v | sed -n '/EFI\\limine\\BOOTX64\.EFI/I s/^Boot\([0-9A-F
         efibootmgr -q -b "$n" -B
     fi
 done
+if [ "$clear_esp" = 1 ]; then
+    # entries of other systems keep pointing here, to files that are gone: not ours to delete
+    left=$(efibootmgr -v | grep -i -- "$esp_partuuid" | grep -vi limine | sed -E 's/^Boot[0-9A-Fa-f]{4}\*? +//; s/\t.*//' | paste -sd, - || true)
+    [ -z "$left" ] || say "Firmware boot entries left, their files on $esp are gone: $left"
+fi
 efibootmgr -q --create --disk "$JOS_DISK" --part "$(lsblk -dno PARTN "$esp")" --label Limine \
     --loader '\EFI\limine\BOOTX64.EFI'
 
