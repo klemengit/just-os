@@ -156,6 +156,8 @@ needs it.
   support version), in case the main kernel breaks.
 - **Firewall:** ufw blocks incoming connections; extras such as `ssh` open only what they need.
 - **Encryption:** the disk is encrypted with LUKS.
+- **NVIDIA:** on a machine with an NVIDIA card from 2018 or newer, NVIDIA's own
+  driver is installed; a second chip in a laptop switches off while unused.
 - **Memory:** zram (compressed swap in memory) and systemd-oomd (stops runaway
   programs before the system freezes).
 
