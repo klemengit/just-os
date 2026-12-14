@@ -49,6 +49,12 @@ put /etc/ssh/ssh_config.d/50-just-os.conf <<'CONF'
 AddKeysToAgent yes
 CONF
 
+# User services can start at boot, before any login shell adds ~/.local/bin to
+# the PATH; without this they do not find the programs there.
+put /etc/environment.d/50-just-os.conf <<'CONF'
+PATH=$PATH:$HOME/.local/bin
+CONF
+
 # Dark scheme as the system dconf default
 out=$(copy "$src/config/dconf/profile-user" /etc/dconf/profile/user
       copy "$src/config/dconf/00-just-os" /etc/dconf/db/local.d/00-just-os)
