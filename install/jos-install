@@ -412,7 +412,8 @@ cp /mnt/usr/share/limine/BOOTX64.EFI /mnt/boot/EFI/limine/BOOTX64.EFI
 if [ "$mode" = disk ] || [ "$clear_esp" = 1 ] || [ ! -e /mnt/boot/EFI/BOOT/BOOTX64.EFI ]; then
     cp /mnt/usr/share/limine/BOOTX64.EFI /mnt/boot/EFI/BOOT/BOOTX64.EFI
 fi
-cmdline="rd.luks.name=$uuid=root root=/dev/mapper/root rootflags=subvol=@ rw quiet mem_sleep_default=deep"
+# no mem_sleep_default: the firmware says which sleep works (forced deep sleep hung a ZBook)
+cmdline="rd.luks.name=$uuid=root root=/dev/mapper/root rootflags=subvol=@ rw quiet"
 cat > /mnt/boot/limine.conf <<EOF
 timeout: 3
 
