@@ -22,7 +22,9 @@ for pkg in $pkgs; do
     deps=$(sed -n 's/^[[:space:]]*depends = \([^<>=]*\).*/\1/p' "$srcinfo")
     mdeps=$(sed -n 's/^[[:space:]]*makedepends = \([^<>=]*\).*/\1/p' "$srcinfo")
     missing=$(pacman -T $mdeps || true)
-    [ -z "$deps$mdeps" ] || pacman -S --needed --noconfirm --asdeps $deps $mdeps
+    # only what is missing: a dependency can be met by another package (ttf-font)
+    need=$(pacman -T $deps $mdeps || true)
+    [ -z "$need" ] || pacman -S --needed --noconfirm --asdeps $need
     (cd "$dir/$pkg" && sudo -u "$user" makepkg --noconfirm)
     # the package itself, not the -debug one makepkg also builds
     pacman -U --noconfirm $(ls "$dir/$pkg"/*.pkg.tar.zst | grep -v -- '-debug-')

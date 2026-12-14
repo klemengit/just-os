@@ -1,0 +1,7 @@
+# just-os default apps (/etc/xdg/mimeapps.list). The first one installed is used.
+# Your own choice wins: xdg-settings set default-web-browser NAME.desktop
+[Default Applications]
+x-scheme-handler/http=brave-origin.desktop;chromium.desktop;
+x-scheme-handler/https=brave-origin.desktop;chromium.desktop;
+text/html=brave-origin.desktop;chromium.desktop;
+application/xhtml+xml=brave-origin.desktop;chromium.desktop;

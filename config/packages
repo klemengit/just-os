@@ -83,6 +83,5 @@ ripgrep
 jq
 lazygit
 btop
-# Apps: web browser (Super+B), coding agent (Claude Code is in packages-aur)
-chromium
+# Apps: coding agent (Claude Code and the web browser are in packages-aur)
 opencode

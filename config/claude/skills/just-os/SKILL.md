@@ -96,7 +96,7 @@ keys, tokens) into the repo. `jos sync` skips the pull when the checkout has unc
 | `jos vpn`, `jos tailscale` | VPN and Tailscale (only with those extras on) | Super Ctrl V |
 | `jos extras` | Optional software | launcher: Extras |
 | `jos update` | Arch news, pacman and AUR update, reboot and firmware check | launcher: Update system |
-| `jos self-update` | Update just-os itself: pull ~/.local/share/just-os, rebuild jos, `00-files.sh`, `jos sync` | launcher: Update just-os |
+| `jos self-update` | Update just-os itself: pull ~/.local/share/just-os, rebuild jos, `00-files.sh` (also installs newly added default packages), `jos sync` | launcher: Update just-os |
 | `jos-github-login` | `gh auth login` + `gh auth setup-git`, then finish a failed install clone/sync (`~/.local/state/just-os/pending-github`); offered once at first login | launcher: GitHub login |
 | `jos sync` | Apply jos-home | none |
 | `jos install` | Installer on the live USB only | none |
@@ -135,7 +135,7 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
 - Keys: Super Space launcher, Super Alt Space system menu, Super Return terminal, Super W or Q close,
   Super 1-9 and 0 workspace (Shift moves the window), Super H/J/K/L move window to that screen,
   Super Ctrl L lock, Super Shift S screenshot of an area, Super Alt V clipboard history,
-  Super Ctrl T light/dark, Super Ctrl Shift N nightlight, Super B Chromium (if installed),
+  Super Ctrl T light/dark, Super Ctrl Shift N nightlight, Super B browser (Brave Origin),
   Super Shift T btop scratchpad, Super Shift M exit Hyprland.
 - Launcher actions: lines `name<TAB>icon<TAB>command<TAB>category` merged in this order: default
   `/usr/share/just-os/launcher/actions.tsv`, then enabled extras' `actions.tsv`, then
@@ -155,6 +155,7 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
 | Firewall | ufw, incoming blocked. `sudo ufw status numbered` to look. Open ports only for a reason, ask first. |
 | Updates | `jos update` (read the news it shows first). Reboot when it says so. |
 | Links | `BROWSER=jos-open` opens links detached from the terminal. |
+| Default browser | Brave Origin (`/etc/xdg/mimeapps.list`). Change: `xdg-settings set default-web-browser NAME.desktop` (writes `~/.config/mimeapps.list`, which wins). |
 | Night light | `jos-nightlight` (hyprsunset, 4000 K). |
 | Install logs | `/var/log/jos-install.log` (the installer's full output). Others: `journalctl -b`, `journalctl --user -b`. |
 | State | `~/.local/state/just-os/` holds choices and records; safe to read, do not edit by hand. |

@@ -2,15 +2,28 @@
 # Put the just-os files in place from this repo: defaults to /usr/share/just-os,
 # scripts to /usr/local/bin, the few system files to /etc, and the user's
 # starter files (home/) into the desktop user's home when they are missing.
+# On an update it also installs packages that are new in the default lists.
 # The jos binary is installed by jos-install (from dist/ or built with Go).
 set -eu
 . "$(dirname "$0")/lib.sh"
 src=$(cd "$(dirname "$0")/.." && pwd)
 share=${JOS_SHARE:-/usr/share/just-os}
 
-# config/<app>/ -> /usr/share/just-os/<app>/ (dconf and initcpio go to /etc below)
-(cd "$src/config" && find . -type f ! -path './dconf/*' ! -path './initcpio/*') |
-    while read -r f; do copy "$src/config/$f" "$share/${f#./}"; done
+# Packages added to the defaults since the last update. After a failure the old
+# list stays in place, so the next update tries again.
+failed=
+for l in packages packages-aur; do
+    sh "$src/install/new-packages.sh" "$l" && continue
+    failed="$failed ./$l"
+    echo "Could not install the new packages in config/$l; the next update tries again (run jos update first)."
+done
+
+# config/<app>/ -> /usr/share/just-os/<app>/ (dconf, initcpio and xdg go to /etc below)
+(cd "$src/config" && find . -type f ! -path './dconf/*' ! -path './initcpio/*' ! -path './xdg/*') |
+    while read -r f; do
+        case " $failed " in *" $f "*) continue ;; esac
+        copy "$src/config/$f" "$share/${f#./}"
+    done
 (cd "$src" && find extras -type f) | while read -r f; do
     if [ -x "$src/$f" ]; then copy "$src/$f" "$share/$f" 755; else copy "$src/$f" "$share/$f"; fi
 done
@@ -27,6 +40,9 @@ if [ -n "$out" ]; then
     echo "$out"
     if command -v dconf >/dev/null; then dconf update; fi
 fi
+
+# Default web browser
+copy "$src/config/xdg/mimeapps.list" /etc/xdg/mimeapps.list
 
 # initramfs hook to boot read-only snapshots (config/initcpio/README)
 copy "$src/config/initcpio/sd-btrfs-overlayfs" /etc/initcpio/install/sd-btrfs-overlayfs

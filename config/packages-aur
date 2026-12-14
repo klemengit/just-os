@@ -4,5 +4,7 @@
 yay-bin
 # Coding agent
 claude-code
+# Web browser (Super+B; the default in config/xdg/mimeapps.list)
+brave-origin-bin
 # Region screenshot (Super+Shift+S)
 omasnap-bin

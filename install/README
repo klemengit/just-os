@@ -5,7 +5,9 @@ only writes a file whose content differs and only enables what is not enabled.
 /usr/local/bin, a few files in /etc) and the home/ starter files the user does
 not have yet; the jos binary is not part of it (jos-install installs it).
 10-packages.sh installs config/packages, 11-aur.sh config/packages-aur
-(built with makepkg as the desktop user). Steps that set up something for the
+(built with makepkg as the desktop user). On an update, 00-files.sh runs
+new-packages.sh, which installs only packages added to those lists since the
+last update, so defaults the user removed stay removed. Steps that set up something for the
 desktop user take the user from JOS_USER, else from SUDO_USER. lib.sh holds
 the shared helpers.
 

@@ -364,7 +364,7 @@ local function scratchpad_app(key, name, class_regex, cmd)
         .. "&& setsid " .. cmd .. " >/dev/null 2>&1 &"))
 end
 
-focus_or_launch(mainMod .. " + B", "^chromium$", "chromium")
+focus_or_launch(mainMod .. " + B", "^brave-origin", "brave-origin")
 scratchpad_app(mainMod .. " + SHIFT + T", "activity", "^btop$", "foot --app-id=btop -e btop")
 
 -- Laptop multimedia keys for volume and LCD brightness
