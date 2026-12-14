@@ -1,6 +1,10 @@
 # just-os login-shell defaults (replaced by updates). ~/.bash_profile only sources this.
 [[ -f ~/.bashrc ]] && . ~/.bashrc
 
+# SSH agent: Arch's ssh-agent.socket (00-files.sh enables it for every user).
+# A forwarded agent (ssh -A) that is already set is kept.
+[ -n "$SSH_AUTH_SOCK" ] || export SSH_AUTH_SOCK=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-agent.socket
+
 # Start Hyprland on tty1 after autologin
 if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then
     exec start-hyprland

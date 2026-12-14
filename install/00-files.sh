@@ -33,6 +33,22 @@ for f in "$src"/bin/*; do copy "$f" "/usr/local/bin/${f##*/}" 755; done
 [ -f /etc/bash.bashrc.orig ] || cp /etc/bash.bashrc /etc/bash.bashrc.orig
 copy "$src/config/bash/system.bashrc" /etc/bash.bashrc
 
+# SSH agent for every user: Arch's user unit ssh-agent.socket starts ssh-agent on
+# first use (bash/profile sets SSH_AUTH_SOCK to it), and keys are added to it the
+# first time they are used. ssh reads ~/.ssh/config before this drop-in, so the
+# user's own setting wins.
+if ! systemctl --global is-enabled -q ssh-agent.socket 2>/dev/null; then
+    if systemctl --global enable ssh-agent.socket >/dev/null 2>&1; then
+        echo "enabled ssh-agent.socket for all users"
+    else
+        echo "could not enable ssh-agent.socket" >&2
+    fi
+fi
+put /etc/ssh/ssh_config.d/50-just-os.conf <<'CONF'
+# just-os: add a key to the ssh agent the first time it is used (the passphrase is asked once)
+AddKeysToAgent yes
+CONF
+
 # Dark scheme as the system dconf default
 out=$(copy "$src/config/dconf/profile-user" /etc/dconf/profile/user
       copy "$src/config/dconf/00-just-os" /etc/dconf/db/local.d/00-just-os)
