@@ -2,6 +2,8 @@ package display
 
 import (
 	"math"
+	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -104,6 +106,95 @@ func fitCanvas(rs []rect, w, h int, a float64) canvasMap {
 		}
 	}
 	return best
+}
+
+// shown is what the canvas looked like when it was last drawn: the map, the
+// connected monitors, and the layout rectangle of each one drawn.
+type shown struct {
+	cm   canvasMap
+	set  string
+	pos  map[string]rect
+	have bool
+}
+
+func (m *Model) remember(cm canvasMap, idx []int) canvasMap {
+	v := &m.view
+	v.cm, v.have, v.set, v.pos = cm, true, m.connected(), map[string]rect{}
+	for _, i := range idx {
+		v.pos[m.draft[i].Name] = m.draft[i].rect()
+	}
+	return cm
+}
+
+// connected names the monitors that are plugged in (on, off or mirroring).
+func (m *Model) connected() string {
+	var n []string
+	for _, x := range m.draft {
+		n = append(n, x.Name)
+	}
+	slices.Sort(n)
+	return strings.Join(n, "\x00")
+}
+
+// stableMap is the map to draw the boxes rs (the draft's monitors idx) with.
+// The scale and place on the canvas stay as they were, so a monitor that did
+// not change keeps its cells, and the others move or resize alone. It
+// refits only when the monitors plugged in or the canvas changed, or the old
+// map no longer shows the layout well: something is cut off, the drawing has
+// become far too small or is far off-centre. While dragging the map is the
+// one the drag began with.
+func (m *Model) stableMap(idx []int, rs []rect, w, h int) canvasMap {
+	if m.drag != nil {
+		return m.remember(m.drag.cm, idx)
+	}
+	v, a := m.view, m.aspect()
+	if !v.have || v.set != m.connected() || v.cm.w != w || v.cm.h != h || v.cm.a != a {
+		return m.remember(fitCanvas(rs, w, h, a), idx)
+	}
+	// normalize and the others shift the whole layout in layout pixels; the
+	// monitors that kept their size and moved together by the same amount
+	// are the ones that did not move (the selected one counts less: it is
+	// the one the user is moving).
+	type d struct{ x, y int }
+	votes := map[d]int{}
+	for _, i := range idx {
+		p, ok := v.pos[m.draft[i].Name]
+		r := m.draft[i].rect()
+		if ok && p.w == r.w && p.h == r.h {
+			wt := 2
+			if i == m.cur {
+				wt = 1
+			}
+			votes[d{r.x - p.x, r.y - p.y}] += wt
+		}
+	}
+	best, n := d{}, 0
+	for k, c := range votes {
+		if c > n || (c == n && (k.x*k.x+k.y*k.y < best.x*best.x+best.y*best.y)) {
+			best, n = k, c
+		}
+	}
+	fit := fitCanvas(rs, w, h, a)
+	if n == 0 {
+		return m.remember(fit, idx)
+	}
+	cm := v.cm
+	cm.minX += best.x
+	cm.minY += best.y
+	minX, minY, maxX, maxY := math.MaxInt, math.MaxInt, math.MinInt, math.MinInt
+	for _, r := range rs {
+		minX, minY = min(minX, r.x), min(minY, r.y)
+		maxX, maxY = max(maxX, r.x+r.w), max(maxY, r.y+r.h)
+	}
+	c0, c1, r0, r1 := cm.col(minX), cm.col(maxX), cm.row(minY), cm.row(maxY)
+	cut := c0 < 0 || c1 > w-1 || r0 < 0 || r1 > h-1
+	small := cm.k > 1.8*fit.k // a refit would draw it much bigger
+	off := math.Abs(float64(c0+c1)/2-float64(w-1)/2) > 0.3*float64(w) ||
+		math.Abs(float64(r0+r1)/2-float64(h-1)/2) > 0.3*float64(h)
+	if cut || small || off {
+		return m.remember(fit, idx)
+	}
+	return m.remember(cm, idx)
 }
 
 func (m *Model) inCanvas(x, y int) bool {

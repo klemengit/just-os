@@ -16,7 +16,13 @@ func (m *Model) View() tea.View {
 	if m.FirstFrame == 0 {
 		m.FirstFrame = time.Since(m.t0)
 	}
-	v := tea.NewView(m.render(m.w, m.h))
+	// Before the terminal has told its size, draw nothing: a frame laid out
+	// for the default size would jump when the real one arrives.
+	out := ""
+	if m.sized {
+		out = m.render(m.w, m.h)
+	}
+	v := tea.NewView(out)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion // click, drag, wheel
 	return v
@@ -61,40 +67,30 @@ func (m *Model) render(termW, termH int) string {
 		top = append(top, "")
 	}
 
-	// Bottom part: selected monitor and its settings, buttons, status, help.
-	var body []string
-	if m.keys {
-		body = m.keyLines()
-	} else {
-		body = m.settingLines(labels, iw)
-	}
+	// Every row has its place for a given terminal size, whatever the state:
+	// header, canvas, one row for the monitors without a place on it, a blank
+	// row, the settings (bodyRows), status, help. The keys overlay takes the
+	// rows below the canvas and leaves the canvas as it is.
 	bottom := []string{m.statusLine(iw), m.helpLine()}
-
-	// The canvas gets what is left, up to 12 rows.
-	extra := m.offScreenLine(labels, iw)
-	ch := ih - len(top) - len(body) - len(bottom) - 2
-	if extra != "" {
-		ch--
-	}
-	ch = min(ch, 16)
-	var lines []string
-	lines = append(lines, top...)
+	ch := min(max(0, ih-len(top)-1-1-bodyRows-len(bottom)), 16)
+	lines := append([]string{}, top...)
 	m.hits = hits{rowTop: -1, btnY: -1}
 	if ch >= 3 {
 		m.hits.canvasY = 1 + len(lines) // screen row: the box adds one blank row and two blank columns
 		lines = append(lines, m.canvas(labels, iw, ch)...)
+	} else {
+		lines = append(lines, make([]string, ch)...)
 	}
-	if extra != "" {
-		lines = append(lines, extra)
+	if m.keys {
+		lines = append(lines, m.keyLines()...)
+		return lipgloss.Place(termW, termH, lipgloss.Center, lipgloss.Center, style.Box(lines, termW, termH))
 	}
-	lines = append(lines, "")
-	if !m.keys {
-		m.hits.rowTop = 1 + len(lines) + 1 // after the monitor's name
-		if !m.adv && m.buttons() != "" {
-			m.hits.btnY = m.hits.rowTop + basicRows + 1
-		}
+	lines = append(lines, m.offScreenLine(labels, iw), "")
+	m.hits.rowTop = 1 + len(lines) + 1 // after the monitor's name
+	if !m.adv && m.buttons() != "" {
+		m.hits.btnY = m.hits.rowTop + basicRows + 1
 	}
-	lines = append(lines, body...)
+	lines = append(lines, m.settingLines(labels, iw)...)
 	for len(lines) < ih-len(bottom) {
 		lines = append(lines, "")
 	}
@@ -257,10 +253,7 @@ func (m *Model) canvas(labels []string, w, h int) []string {
 	for _, i := range idx {
 		rs = append(rs, m.draft[i].rect())
 	}
-	cm := fitCanvas(rs, w, h, m.aspect())
-	if m.drag != nil { // keep the scale still while dragging
-		cm = m.drag.cm
-	}
+	cm := m.stableMap(idx, rs, w, h)
 	m.hits.cm, m.hits.boxes = cm, map[int][4]int{}
 	col, row := cm.col, cm.row
 	bad := map[int]bool{}
@@ -562,10 +555,11 @@ func (m *Model) statusLine(w int) string {
 	if m.status == "" {
 		return ""
 	}
+	st := strings.Join(strings.Fields(m.status), " ") // a newline would add a row
 	if m.isErr {
-		return style.Fit(txt("✗ "+m.status, style.Red, false), w)
+		return style.Fit(txt("✗ "+st, style.Red, false), w)
 	}
-	return style.Fit(txt(m.status, style.Muted, false), w)
+	return style.Fit(txt(st, style.Muted, false), w)
 }
 
 func (m *Model) helpLine() string {

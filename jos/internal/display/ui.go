@@ -30,6 +30,10 @@ const (
 	basicRows
 )
 
+// bodyRows is the height of the settings block: the monitor's name and
+// the rows, basic (with a blank row and the buttons) or advanced.
+const bodyRows = 1 + basicRows + 2
+
 const (
 	rowRot = iota
 	rowMirror
@@ -39,6 +43,8 @@ const (
 	rowWS
 	advRows
 )
+
+var _ = [1]struct{}{}[bodyRows-1-advRows] // the advanced block is as high
 
 type (
 	loadMsg struct {
@@ -101,6 +107,7 @@ type Model struct {
 	confirm *pending
 
 	hits   hits
+	view   shown   // where the canvas was last drawn, kept between frames
 	cellAR float64 // cell height / width; 0 = not known
 	drag   *dragState
 
@@ -111,6 +118,7 @@ type Model struct {
 	status string
 	isErr  bool
 	w, h   int
+	sized  bool // the terminal has told its size
 
 	t0         time.Time
 	FirstFrame time.Duration
@@ -228,7 +236,7 @@ func (m *Model) dirty() bool {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.w, m.h = msg.Width, msg.Height
+		m.w, m.h, m.sized = msg.Width, msg.Height, true
 		m.cellAR = cellAspect()
 	case loadMsg:
 		if msg.err != nil {
