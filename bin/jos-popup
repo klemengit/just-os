@@ -1,20 +1,37 @@
 #!/bin/sh
 # jos-popup CMD...: open CMD in a floating popup terminal.
-# Only one popup at a time: a new one replaces the open one. The same command
-# again focuses it if it is open but not focused, and closes it if focused.
-state=${XDG_RUNTIME_DIR:-/tmp}/jos-popup
+# Only one floating popup at a time: a new one replaces the open one. A popup
+# moved into the grid (Super+T) stays open. The same command again focuses its
+# popup if it is open but not focused, and closes it if focused.
+state=${XDG_RUNTIME_DIR:-/tmp}/jos-popup   # one line per open popup: PID CMD
+cmd=$*
+clients=$(hyprctl clients -j)
+keep='' same=''
 if [ -f "$state" ]; then
-    read -r pid prev < "$state"
-    if [ "$prev" = "$*" ] && kill -0 "$pid" 2>/dev/null \
-        && ! grep -qsx 'focus-existing=no' "${XDG_CONFIG_HOME:-$HOME/.config}/just-os/settings"; then
+    while read -r pid prev; do
+        kill -0 "$pid" 2>/dev/null || continue
+        if [ "$prev" = "$cmd" ]; then
+            same=$pid
+        elif printf '%s' "$clients" | jq -e --argjson p "$pid" \
+            'any(.[]; .pid == $p and .class == "jos-popup" and (.floating | not))' >/dev/null; then
+            keep="$keep$pid $prev
+"
+        else
+            kill "$pid" 2>/dev/null
+        fi
+    done < "$state"
+fi
+if [ -n "$same" ]; then
+    if ! grep -qsx 'focus-existing=no' "${XDG_CONFIG_HOME:-$HOME/.config}/just-os/settings"; then
         active=$(hyprctl activewindow -j | jq -r '.pid // empty')
-        if [ "$active" != "$pid" ]; then
-            addr=$(hyprctl clients -j | jq -r --argjson p "$pid" '[.[] | select(.pid == $p)][0].address // empty')
-            [ -n "$addr" ] && exec hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
+        addr=$(printf '%s' "$clients" | jq -r --argjson p "$same" '[.[] | select(.pid == $p)][0].address // empty')
+        if [ "$active" != "$same" ] && [ -n "$addr" ]; then
+            printf '%s%s\n' "$keep" "$same $cmd" > "$state"
+            exec hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
         fi
     fi
-    rm -f "$state"
-    if kill "$pid" 2>/dev/null && [ "$prev" = "$*" ]; then exit 0; fi
+    printf '%s' "$keep" > "$state"
+    kill "$same" 2>/dev/null && exit 0
 fi
 foot --app-id=jos-popup -e "$@" &
-echo "$! $*" > "$state"
+printf '%s%s\n' "$keep" "$! $cmd" > "$state"
