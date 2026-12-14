@@ -50,7 +50,8 @@ them to the new system); the footer shows how far it is, and jos-install
 waits for it before pacstrap. When it fails, jos-install downloads as before.
 
 A whole disk gets a 2 GiB boot partition and an encrypted btrfs (@, @home,
-@log, @pkg, @snapshots). In one partition, the disk's EFI partition is reused
+@log, @pkg, @snapshots). The boot partition is mounted with fmask=0077,dmask=0077 (genfstab copies
+that into fstab), so only root reads /boot. In one partition, the disk's EFI partition is reused
 without formatting (it needs 1 GiB free) and Limine is added next to the boot
 loaders already there. A reinstall rebuilds every subvolume but @home and
 creates the user again with the same uid. Then: the packages, Limine (main and

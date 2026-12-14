@@ -247,7 +247,8 @@ if [ "$mode" = disk ]; then
     say "Making the boot partition"
     mkfs.fat -F 32 -n EFI "$esp"
 fi
-mount -t vfat "$esp" /mnt/boot
+# Only root reads /boot (the random seed there must not be world readable); genfstab copies these options.
+mount -t vfat -o fmask=0077,dmask=0077 "$esp" /mnt/boot
 if [ "$mode" = reinstall ] && [ -f /mnt/boot/limine.conf ]; then
     # the old install's kernels, boot menu and snapshot kernels (a folder named by its machine id)
     old_id=$(sed -n 's/^comment: machine-id=//p' /mnt/boot/limine.conf | head -n 1)
