@@ -274,6 +274,7 @@ hl.config({
         kb_rules   = "",
 
         follow_mouse = 2, -- focus changes on click only; hovering does not steal keyboard focus
+        float_switch_override_focus = 0, -- nor when the pointer crosses between a floating window and a tiled one
 
         sensitivity = 0, -- -1.0 - 1.0, 0 means no modification.
 
