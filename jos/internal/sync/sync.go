@@ -185,7 +185,7 @@ func (s *Syncer) Sync(url string) error {
 	s.applyPackages(all)
 	s.applyHome(steps)
 	s.applySetup(all)
-	s.applyUpdate(steps)
+	s.applyUpdate(all)
 	s.reloadHypr()
 	s.summary()
 	return nil
@@ -536,7 +536,7 @@ func (s *Syncer) applySetup(steps []step) {
 	}
 }
 
-// applyUpdate runs every update/NN-*.sh of each layer on every sync, in order.
+// applyUpdate runs every update/NN-*.sh of each extra and layer on every sync, in order.
 // They must be quick when there is nothing to do (e.g. rebuild only when a
 // source repo has new commits). A failing script is reported; the others run.
 func (s *Syncer) applyUpdate(steps []step) {

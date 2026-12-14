@@ -163,6 +163,7 @@ func TestSyncEndToEnd(t *testing.T) {
 	share := filepath.Join(tmp, "share")
 	write(t, filepath.Join(share, "extras/foo/setup/10-x.sh"), "echo extra >> \"$HOME/order\"\n")
 	write(t, filepath.Join(share, "extras/bar/setup/10-y.sh"), "echo bar >> \"$HOME/order\"\n")
+	write(t, filepath.Join(share, "extras/foo/update/10-z.sh"), "echo e >> \"$HOME/update-ran\"\n")
 
 	// something foreign where nvim goes
 	write(t, filepath.Join(home, ".config/nvim/old.txt"), "old")
@@ -212,8 +213,8 @@ func TestSyncEndToEnd(t *testing.T) {
 	if s.changed != 0 || s.problems != 0 {
 		t.Errorf("second run changed things:\n%s", out(s))
 	}
-	if b, _ := os.ReadFile(filepath.Join(home, "update-ran")); string(b) != "x\nx\n" {
-		t.Errorf("update script must run on every sync, got %q\n%s", b, out(s))
+	if b, _ := os.ReadFile(filepath.Join(home, "update-ran")); string(b) != "e\nx\ne\nx\n" {
+		t.Errorf("update scripts (extras first) must run on every sync, got %q\n%s", b, out(s))
 	}
 
 	// an unknown extra is a problem; the known ones still apply
