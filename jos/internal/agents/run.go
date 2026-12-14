@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -20,32 +21,46 @@ func Run(args []string, t0 time.Time) int {
 	timing := slices.Contains(args, "--timing") || os.Getenv("JOS_TIMING") != ""
 
 	var be Backend
+	var or Router
 	if demo {
-		be = NewDemo()
+		be, or = NewDemo(), NewDemoOR()
 	} else {
 		s := NewSys()
 		if status {
 			s.Timeout = 10 * time.Second
 		}
-		be = s
+		be, or = s, NewOR()
 	}
 
 	if status {
-		fmt.Println(StatusLine(be))
+		fmt.Println(StatusLine(be, or))
 		return 0
 	}
 
 	if once {
-		st, err := be.Snapshot()
-		m := New(be, t0)
+		var wg sync.WaitGroup
+		var st State
+		var err error
+		m := New(be, or, t0)
+		wg.Add(1)
+		go func() { defer wg.Done(); st, err = be.Snapshot() }()
+		if m.orSrc != SrcNone {
+			c, e := or.Fetch()
+			m.setOR(orMsg{src: m.orSrc, c: c, err: e})
+		}
+		wg.Wait()
 		m.setLoaded(st, err)
-		fmt.Println(m.Render(85, 20))
+		h := 20
+		if m.orSrc != SrcNone {
+			h = 26 // room for the OpenRouter lines
+		}
+		fmt.Println(m.Render(85, h))
 		if timing {
 			fmt.Fprintf(os.Stderr, "snapshot+render: %s\n", time.Since(t0))
 		}
 		return 0
 	}
-	m := New(be, t0)
+	m := New(be, or, t0)
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "jos agents:", err)
 		return 1
@@ -66,13 +81,24 @@ const statusIcon = "\U000F06A9" // nf-md-robot
 
 // StatusLine returns one line of Waybar JSON. It never fails: any error gives
 // class "none". The backend itself holds the timeout.
-func StatusLine(be Backend) string {
+func StatusLine(be Backend, or Router) string {
 	type res struct {
 		st  State
 		err error
 	}
 	ch := make(chan res, 1)
 	go func() { st, err := be.Snapshot(); ch <- res{st, err} }()
+	// The credit is fetched at the same time; the client holds its own 10 s limit.
+	orLine := make(chan string, 1)
+	go func() {
+		line := ""
+		if or != nil && or.Source() != SrcNone {
+			if v, err := or.Balance(); err == nil {
+				line = "OpenRouter " + money(v) + " left"
+			}
+		}
+		orLine <- line
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	var r res
@@ -103,6 +129,13 @@ func StatusLine(be Backend) string {
 			lines = append(lines, fmt.Sprintf("%s %d %s  5h %s  7d %s", mark, a.Number, name, pctText(a.FiveHour.Pct), pctText(a.SevenDay.Pct)))
 		}
 		w.Tooltip = strings.Join(lines, "\n")
+	}
+	select {
+	case l := <-orLine:
+		if l != "" {
+			w.Tooltip += "\n" + l
+		}
+	case <-ctx.Done():
 	}
 	b, _ := json.Marshal(w)
 	return string(b)

@@ -54,3 +54,49 @@ func (d *Demo) Best() (string, error) {
 func (d *Demo) Add() (string, error) {
 	return "Added the current account (demo)", nil
 }
+
+// DemoOR is a fake OpenRouter: it needs no key, calls nothing and writes nothing.
+type DemoOR struct {
+	mu  sync.Mutex
+	has bool
+}
+
+func NewDemoOR() *DemoOR { return &DemoOR{has: true} }
+
+func (d *DemoOR) Source() Source {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.has {
+		return SrcFile
+	}
+	return SrcNone
+}
+
+func (d *DemoOR) Fetch() (Credit, error) {
+	if d.Source() == SrcNone {
+		return Credit{}, ErrNoKey
+	}
+	time.Sleep(600 * time.Millisecond)
+	return Credit{
+		Bought: 50, Used: 12.58, Left: 37.42,
+		HasToday: true, Today: 1.27,
+		HasDays: true, Week: 8.91, Month: 31.04, TopHasModels: true,
+		Top: []ModelCost{{"anthropic/claude-sonnet-4.5", 4.20}, {"google/gemini-2.5-pro", 2.31}, {"deepseek/deepseek-chat", 1.05}},
+	}, nil
+}
+
+func (d *DemoOR) Balance() (float64, error) { return 37.42, nil }
+
+func (d *DemoOR) Save(string) error {
+	d.mu.Lock()
+	d.has = true
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *DemoOR) Remove() error {
+	d.mu.Lock()
+	d.has = false
+	d.mu.Unlock()
+	return nil
+}

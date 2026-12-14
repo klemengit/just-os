@@ -19,6 +19,15 @@ type (
 		st  State
 		err error
 	}
+	orMsg struct {
+		src Source
+		c   Credit
+		err error
+	}
+	orDoneMsg struct {
+		text string
+		err  error
+	}
 	refreshMsg time.Time
 	spinMsg    time.Time
 	doneMsg    struct {
@@ -42,13 +51,52 @@ type Model struct {
 	status  string
 	isErr   bool
 
+	// OpenRouter: loads on its own, so an error or a slow reply there never
+	// touches the accounts.
+	or        Router
+	orSrc     Source
+	orCredit  Credit
+	orErr     error
+	orGot     bool // a load finished (data or error)
+	orLoading bool
+	mode      orMode
+	field     []rune // the key being typed; never shown, logged or kept
+
 	t0         time.Time
 	FirstFrame time.Duration
 }
 
+// orMode is what the OpenRouter key prompt is doing.
+type orMode int
+
+const (
+	modeNone    orMode = iota
+	modeEntry          // typing a key
+	modeCheck          // checking and saving it
+	modeChoice         // a key is saved: replace or remove
+	modeConfirm        // really remove it
+)
+
 // New builds the model in the loading state; Init starts the first load.
-func New(be Backend, t0 time.Time) *Model {
-	return &Model{be: be, t0: t0, w: 85, h: 20, loading: true}
+// or may be nil (no OpenRouter part at all).
+func New(be Backend, or Router, t0 time.Time) *Model {
+	m := &Model{be: be, or: or, t0: t0, w: 85, h: 20, loading: true}
+	if or != nil {
+		m.orSrc = or.Source()
+		m.orLoading = m.orSrc != SrcNone
+	}
+	return m
+}
+
+// setOR stores a finished OpenRouter load.
+func (m *Model) setOR(msg orMsg) {
+	m.orLoading = false
+	m.orSrc = msg.src
+	m.orGot = true
+	m.orCredit, m.orErr = msg.c, msg.err
+	if msg.src == SrcNone {
+		m.orCredit, m.orErr, m.orGot = Credit{}, nil, false
+	}
 }
 
 // setLoaded stores a finished load. The first time it puts the cursor on the
@@ -75,7 +123,24 @@ func (m *Model) setLoaded(st State, err error) {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.snapCmd(), m.refreshCmd(), m.spinCmd())
+	return tea.Batch(m.snapCmd(), m.orCmd(), m.refreshCmd(), m.spinCmd())
+}
+
+// orCmd loads OpenRouter in the background. With no key it does nothing.
+func (m *Model) orCmd() tea.Cmd {
+	if m.or == nil {
+		return nil
+	}
+	m.orLoading = m.orSrc != SrcNone
+	or := m.or
+	return func() tea.Msg {
+		src := or.Source()
+		if src == SrcNone {
+			return orMsg{src: SrcNone}
+		}
+		c, err := or.Fetch()
+		return orMsg{src: src, c: c, err: err}
+	}
 }
 
 func (m *Model) refreshCmd() tea.Cmd {
@@ -103,14 +168,31 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.loading || m.busy {
 			return m, m.refreshCmd()
 		}
-		return m, tea.Batch(m.snapCmd(), m.refreshCmd(), m.spinCmd())
+		return m, tea.Batch(m.snapCmd(), m.orRefresh(), m.refreshCmd(), m.spinCmd())
 	case spinMsg:
-		if m.loading || m.busy {
+		if m.loading || m.busy || m.orLoading || m.mode == modeCheck {
 			m.spin++
 			return m, m.spinCmd()
 		}
 	case snapMsg:
 		m.setLoaded(msg.st, msg.err)
+	case orMsg:
+		m.setOR(msg)
+	case orDoneMsg:
+		m.mode = modeNone
+		if msg.err != nil {
+			m.status, m.isErr = describeOR(msg.err), true
+		} else {
+			m.status, m.isErr = msg.text, false
+		}
+		if m.or != nil {
+			m.orSrc = m.or.Source()
+		}
+		return m, tea.Batch(m.orRefresh(), m.spinCmd())
+	case tea.PasteMsg:
+		if m.mode == modeEntry {
+			m.typed(msg.Content)
+		}
 	case doneMsg:
 		m.busy = false
 		if msg.err != nil {
@@ -120,12 +202,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.snapCmd(), m.spinCmd())
 	case tea.KeyPressMsg:
+		m.keyText(msg)
 		return m.key(msg.String())
 	}
 	return m, nil
 }
 
+// orRefresh reloads OpenRouter unless a load is already running.
+func (m *Model) orRefresh() tea.Cmd {
+	if m.orLoading {
+		return nil
+	}
+	return m.orCmd()
+}
+
 func (m *Model) key(s string) (tea.Model, tea.Cmd) {
+	if m.mode != modeNone {
+		return m.orKey(s)
+	}
 	m.status = ""
 	switch s {
 	case "q", "esc", "ctrl+c":
@@ -140,7 +234,21 @@ func (m *Model) key(s string) (tea.Model, tea.Cmd) {
 		}
 	case "r":
 		if !m.loading && !m.busy {
-			return m, tea.Batch(m.snapCmd(), m.spinCmd())
+			return m, tea.Batch(m.snapCmd(), m.orRefresh(), m.spinCmd())
+		}
+		return m, tea.Batch(m.orRefresh(), m.spinCmd())
+	case "o":
+		if m.or == nil {
+			return m, nil
+		}
+		m.orSrc = m.or.Source()
+		switch m.orSrc {
+		case SrcEnv:
+			m.status, m.isErr = "The key comes from $"+orEnvName+"; o manages only ~/.config/just-os/openrouter_key", false
+		case SrcFile:
+			m.mode = modeChoice
+		default:
+			m.mode, m.field = modeEntry, nil
 		}
 	case "enter":
 		if m.busy || m.cur >= len(m.st.Accounts) {
@@ -314,6 +422,8 @@ func (m *Model) render(termW, termH int) string {
 
 	bodyH := bh - 2 - 2 - len(lines) - 1 // one blank row above the status line
 	var body []string
+	orLines := m.orBlock(iw)
+	listed := false // the OpenRouter block is already in body
 	switch {
 	case !m.loaded && m.err == nil:
 		body = []string{style.Text(style.Spinner(m.spin)+" loading usage...", style.Muted, nil, false)}
@@ -342,12 +452,20 @@ func (m *Model) render(termW, termH int) string {
 			body = append(body, m.block(i, labelW, iw)...)
 			ends[i] = len(body)
 		}
+		if len(orLines) > 0 {
+			body = append(body, "")
+			body = append(body, orLines...)
+			listed = true
+		}
 		// keep the selected block in view
 		if ends[m.cur]-m.off > bodyH {
 			m.off = ends[m.cur] - bodyH
 		}
 		if starts[m.cur] < m.off {
 			m.off = starts[m.cur]
+		}
+		if m.cur == len(m.st.Accounts)-1 && listed {
+			m.off = max(m.off, len(body)-bodyH) // last account: scroll on to OpenRouter
 		}
 		m.off = max(0, min(m.off, len(body)-bodyH))
 		if len(body) > bodyH {
@@ -363,12 +481,22 @@ func (m *Model) render(termW, termH int) string {
 		}
 		body = body[m.off:]
 	}
+	if !listed && len(orLines) > 0 {
+		if len(body) > 0 {
+			body = append(body, "")
+		}
+		body = append(body, orLines...)
+	}
 	lines = append(lines, body...)
 	for len(lines) < bh-2-2 {
 		lines = append(lines, "")
 	}
 	lines = lines[:bh-2-2]
-	lines = append(lines, m.statusLine(), style.Help("j/k", "move", "⏎", "switch", "b", "best", "a", "add", "r", "refresh", "q", "quit"))
+	status, help := m.statusLine(), style.Help("j/k", "move", "⏎", "switch", "b", "best", "a", "add", "r", "refresh", "q", "quit", "o", "OpenRouter key")
+	if m.mode != modeNone {
+		status, help = m.promptLines(iw)
+	}
+	lines = append(lines, status, help)
 	box := style.Box(lines, bw, bh)
 	return lipgloss.Place(termW, termH, lipgloss.Center, lipgloss.Center, box)
 }

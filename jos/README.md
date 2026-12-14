@@ -7,7 +7,7 @@ Small keyboard-driven TUIs for just-os, in one static binary. Charm libraries
     jos display  Monitor info, brightness, nightlight (Hyprland)
     jos power    Battery and power profile (sysfs, power-profiles-daemon)
     jos audio    Volume, mute, default output and input (PipeWire)
-    jos agents   Claude account usage and switching (claude-swap)
+    jos agents   Claude account usage and switching (claude-swap), OpenRouter credit
     jos drives   USB drives: mount, unmount, eject (lsblk, udisksctl)
     jos extras   See, switch on and uninstall just-os extras (vpn, tailscale, langs)
     jos record   Options popup before a screen or audio recording (jos-record records)
@@ -215,12 +215,31 @@ red above) with "resets in ...", and dimmer per-model weekly lines. The popup
 opens at once with a loading line; usage loads in the background, refreshes
 every 3 min and on `r`. Switching runs `cswap switch <n> --json`; the result or
 error shows in a status line. Without `cswap` one dim line says so. Flags:
-`--demo` (fake accounts, switching changes nothing real), `--once`, `--timing`.
+`--demo` (fake accounts and fake OpenRouter data, nothing real changes), `--once`, `--timing`.
+
+With an OpenRouter management key, an "OpenRouter" block below the accounts
+shows the credit left (credits bought minus used) and spending: today (the
+current UTC day), and the last 7 and 30 completed UTC days (they end yesterday,
+because OpenRouter's activity data has no partial day), plus up to three top
+models of the last 7 days. Only what the API returns is shown. It loads in the
+background on its own, with a 10 s limit, so an OpenRouter error never hides or
+delays the accounts; it works without `cswap`. Without a key the window is
+unchanged, apart from the `o` hint.
+
+The key must be a management key (an ordinary API key is refused). It is read
+from `$OPENROUTER_MANAGEMENT_KEY`, then `~/.config/just-os/openrouter_key`, then a
+line `OPENROUTER_MANAGEMENT_KEY=...` in `~/.config/secrets/api.env` (read as text,
+never sourced). `o` opens a masked field (paste works); Enter checks the key with
+one call to openrouter.ai and saves it to the just-os file (folder 700, file 600),
+Esc cancels. With a saved key `o` offers replace or remove. `o` manages only that
+file and says so when the key in use comes from elsewhere. The key is sent only
+to openrouter.ai (redirects are not followed) and is never printed or logged.
 
 `jos agents --status` prints one line of Waybar JSON: `text` is a robot icon,
 `class` is `ok`, `warn` (>= 70 %), `crit` (>= 90 %) from the active account's
 larger of 5h and 7d, or `none` on any error; `tooltip` has one line per
-account. It gives up after 10 s.
+account, plus one line with the OpenRouter credit left when a key exists and the
+call answers in time. It gives up after 10 s.
 
 | Key | Action |
 |---|---|
@@ -228,6 +247,7 @@ account. It gives up after 10 s.
 | Enter | switch to the selected account |
 | b | switch to the best account (`--strategy best`) |
 | r | refresh |
+| o | add, replace or remove the OpenRouter key |
 | q, Esc | quit |
 
 ## jos vpn
