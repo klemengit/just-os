@@ -447,6 +447,9 @@ hl.window_rule({
 -- just-os popups: TUIs opened from the bar float, centred, fixed size
 hl.window_rule({ name = "jos-popup", match = { class = "^jos-popup$" }, float = true, center = true, size = "760 480" })
 
+-- VPN sign-in (gpconnect): in front of the VPN popup that opened it, not in the grid behind it
+hl.window_rule({ name = "vpn-login", match = { initial_title = "^GlobalProtect login$" }, float = true, center = true, size = "620 780" })
+
 -- Webcam overlay of jos-record: floats on top of every workspace, never takes focus
 hl.window_rule({ name = "jos-webcam", match = { class = "^jos-webcam$" }, float = true, pin = true, no_initial_focus = true, no_dim = true })
 
