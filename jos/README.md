@@ -94,14 +94,21 @@ Removable drives (lsblk: hotplug or removable disks with media), each with its
 filesystems, label, size and mount point; refreshed every 2 s. Acts through
 udisksctl, so no root is needed. On a drive row the keys act on all its
 filesystems. `--status` prints the bar module's JSON (an icon only while a
-drive is plugged in). Flags: `--demo`, `--once`, `--status`.
+drive is plugged in). Flags: `--demo` (includes an encrypted drive, passphrase
+`demo`), `--once`, `--status`.
+
+An encrypted (LUKS) partition shows as "encrypted". Enter or m on it asks for
+the passphrase (hidden; Tab shows it, Ctrl+U clears it, Esc cancels), unlocks it
+with udisksctl and mounts it. The passphrase goes to udisksctl on its standard
+input, never in a command line, a file or a log. After a wrong passphrase the
+prompt stays for another try. Long error messages wrap in the window.
 
 | Key | Action |
 |---|---|
 | j / k, arrows | select |
 | Enter, m | mount |
 | u | unmount |
-| e | eject: unmount all, then power the drive off |
+| e | eject: unmount all, lock encrypted partitions, then power the drive off |
 | o | open the mount point in a terminal file manager (shown only if yazi, lf, nnn, ranger or mc is installed) |
 | r | refresh |
 | q, Esc | quit |

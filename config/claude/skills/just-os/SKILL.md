@@ -90,7 +90,7 @@ keys, tokens) into the repo. `jos sync` skips the pull when the checkout has unc
 | `jos audio` | Volume, mute, default output and input | Super Ctrl A |
 | `jos display` | Monitor layout, resolution, scale, brightness; Enter saves for this set of monitors, y keeps | Super Ctrl D |
 | `jos power` | Battery, power profile; charge limit: row 0, h / l change it | Super Ctrl P |
-| `jos drives` | USB drives: mount, unmount, eject | Super Ctrl U |
+| `jos drives` | USB drives: mount (asks the passphrase of encrypted ones), unmount, eject | Super Ctrl U |
 | `jos agents` | Claude accounts usage and switching | Super Ctrl X |
 | `jos record` | Options before a screen recording; What: area, full screen or audio only (`jos-record` records; `jos-record audio` = mic + system sound, two Opus tracks in one `.mka` in `~/Videos`) | Alt Print |
 | `jos vpn`, `jos tailscale` | VPN and Tailscale (only with those extras on) | Super Ctrl V |

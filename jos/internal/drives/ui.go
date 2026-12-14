@@ -1,14 +1,17 @@
 package drives
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"os/exec"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/just-os/jos/internal/style"
 )
 
@@ -23,6 +26,11 @@ type (
 		err  error
 		quit bool
 	}
+)
+
+const (
+	modeList = iota
+	modePass // typing the passphrase of an encrypted partition
 )
 
 // row is one line of the list: a drive (part < 0) or one of its filesystems.
@@ -40,6 +48,12 @@ type Model struct {
 	isErr  bool
 	fm     string // terminal file manager, "" if none is installed
 	t0     time.Time
+
+	mode    int
+	passDev string // the encrypted partition the passphrase is for
+	pass    []rune
+	show    bool
+	passErr string
 }
 
 // fileManagers are tried in this order for the o key.
@@ -112,9 +126,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status, m.isErr = msg.err.Error(), true
 		} else {
 			m.setDrives(msg.ds)
+			if m.mode == modePass && !m.hasDev(m.passDev) {
+				m.endPass()
+				m.status, m.isErr = m.passDev+" is gone", true
+			}
 		}
 	case opMsg:
 		m.busy = ""
+		if errors.Is(msg.err, ErrPassphrase) {
+			m.mode, m.passErr, m.status = modePass, "Wrong passphrase, try again", ""
+			return m, m.loadCmd()
+		}
 		if msg.err != nil {
 			m.status, m.isErr = msg.err.Error(), true
 		} else {
@@ -124,8 +146,83 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		return m, m.loadCmd()
+	case tea.PasteMsg:
+		if m.mode == modePass {
+			// only the line ends go: a passphrase may start or end with a space
+			m.pass = append(m.pass, []rune(strings.TrimRight(msg.Content, "\r\n"))...)
+			m.passErr = ""
+		}
 	case tea.KeyPressMsg:
+		if m.mode == modePass {
+			return m.keyPass(msg)
+		}
 		return m.key(msg.String())
+	}
+	return m, nil
+}
+
+func (m *Model) hasDev(dev string) bool {
+	for i := range m.rows {
+		if m.devAt(i) == dev {
+			return true
+		}
+	}
+	return false
+}
+
+// endPass leaves the passphrase prompt and wipes what was typed.
+func (m *Model) endPass() {
+	clear(m.pass)
+	m.pass, m.mode, m.passErr, m.show = nil, modeList, "", false
+}
+
+// keyPass handles keys while the passphrase is typed. The passphrase is only
+// ever in m.pass and in the bytes handed to the backend; both are wiped.
+func (m *Model) keyPass(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch s := k.String(); s {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc":
+		m.endPass()
+	case "tab":
+		m.show = !m.show
+	case "backspace":
+		if len(m.pass) > 0 {
+			m.pass = m.pass[:len(m.pass)-1]
+		}
+	case "ctrl+u":
+		clear(m.pass)
+		m.pass = nil
+	case "enter":
+		if len(m.pass) == 0 {
+			m.passErr = "Type the passphrase"
+			break
+		}
+		var pw []byte
+		for _, r := range m.pass {
+			pw = utf8.AppendRune(pw, r)
+		}
+		dev, be := m.passDev, m.be
+		m.endPass()
+		m.status = ""
+		m.busy = "Unlocking " + dev
+		return m, func() tea.Msg {
+			defer clear(pw)
+			opened, err := be.Unlock(dev, pw)
+			if err != nil {
+				return opMsg{err: err}
+			}
+			mp, err := be.Mount(opened)
+			if err != nil {
+				return opMsg{err: fmt.Errorf("unlocked %s, but mounting failed: %w", dev, err)}
+			}
+			return opMsg{text: "Unlocked and mounted at " + mp}
+		}
+	default:
+		if t := k.Key().Text; t != "" {
+			m.pass = append(m.pass, []rune(t)...)
+			m.passErr = ""
+		}
 	}
 	return m, nil
 }
@@ -141,7 +238,45 @@ func (m *Model) target() (Drive, []Part, bool) {
 	if r.part < 0 {
 		return d, d.Parts, true
 	}
-	return d, []Part{d.Parts[r.part]}, true
+	p := d.Parts[r.part]
+	ps := []Part{p}
+	if p.Encrypted() {
+		ps = append(ps, openedSides(d.Parts, p.Path)...)
+	}
+	return d, ps, true
+}
+
+// openedSides are the unlocked sides of the encrypted partition dev.
+func openedSides(ps []Part, dev string) []Part {
+	var out []Part
+	for _, p := range ps {
+		if p.Parent == dev {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// lockedParts are the encrypted partitions among parts that are not unlocked.
+func lockedParts(all, parts []Part) []Part {
+	var out []Part
+	for _, p := range parts {
+		if p.Encrypted() && len(openedSides(all, p.Path)) == 0 {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// lockTargets are the encrypted partitions of a drive that are unlocked now.
+func lockTargets(all []Part) []Part {
+	var out []Part
+	for _, p := range all {
+		if p.Encrypted() && len(openedSides(all, p.Path)) > 0 {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (m *Model) key(s string) (tea.Model, tea.Cmd) {
@@ -179,6 +314,11 @@ func (m *Model) key(s string) (tea.Model, tea.Cmd) {
 			}
 		}
 		if len(todo) == 0 {
+			if l := lockedParts(d.Parts, parts); len(l) > 0 {
+				m.mode, m.passDev, m.pass, m.passErr, m.show = modePass, l[0].Path, nil, "", false
+				m.status = ""
+				return m, nil
+			}
 			m.status, m.isErr = "Nothing to mount here", false
 			return m, nil
 		}
@@ -210,11 +350,17 @@ func (m *Model) key(s string) (tea.Model, tea.Cmd) {
 			return opMsg{text: "Unmounted " + driveName(d) + ", safe to remove"}
 		}
 	case "e":
-		todo := mounted(d.Parts)
+		todo, locks := mounted(d.Parts), lockTargets(d.Parts)
 		m.busy = "Ejecting " + driveName(d)
 		return m, func() tea.Msg {
+			// in this order: unmount, lock the encrypted partitions, power off
 			for _, p := range todo {
 				if err := be.Unmount(p.Path); err != nil {
+					return opMsg{err: err}
+				}
+			}
+			for _, p := range locks {
+				if err := be.Lock(p.Path); err != nil {
 					return opMsg{err: err}
 				}
 			}
@@ -299,9 +445,19 @@ func (m *Model) render(termW, termH int) string {
 			lines = append(lines, "")
 		}
 		lines = append(lines, m.rowLine(i, iw))
+		if m.mode == modePass && m.devAt(i) == m.passDev {
+			lines = append(lines, m.passLine())
+		}
 	}
 
-	body := termH - 2 - 2
+	// The status may be long (an error): wrap it, never cut it. The list gives
+	// up rows for it, down to 4.
+	status := m.statusLines(iw)
+	if most := max(1, termH-2-1-4); len(status) > most {
+		status = status[:most]
+		status[most-1] = ansi.Truncate(status[most-1], iw-1, "") + "…"
+	}
+	body := termH - 2 - 1 - len(status)
 	if len(lines) > body {
 		lines = lines[:body]
 	}
@@ -313,7 +469,11 @@ func (m *Model) render(termW, termH int) string {
 		help = append(help, "o", "open")
 	}
 	help = append(help, "r", "refresh", "q", "quit")
-	lines = append(lines, m.statusLine(), style.Help(help...))
+	hl := style.Help(help...)
+	if m.mode == modePass {
+		hl = style.Help("⏎", "unlock", "tab", "show", "^u", "clear", "esc", "cancel")
+	}
+	lines = append(append(lines, status...), hl)
 	box := style.Box(lines, termW, termH)
 	return lipgloss.Place(termW, termH, lipgloss.Center, lipgloss.Center, box)
 }
@@ -353,12 +513,21 @@ func (m *Model) rowLine(i, w int) string {
 		if p.Mount != "" {
 			col = style.Green
 		}
-		left = mark + t("     "+icon+"  ", col, false) + t(fmt.Sprintf("%-14s", label), col, sel) +
+		indent := "     "
+		if p.Parent != "" { // the opened side of an encrypted partition
+			indent = "       "
+			if p.Label == "" {
+				label = "unlocked"
+			}
+		}
+		left = mark + t(indent+icon+"  ", col, false) + t(fmt.Sprintf("%-14s", label), col, sel) +
 			t(fmt.Sprintf(" %-6s %9s", p.FSType, human(p.Size)), style.Muted, false)
 		switch {
 		case p.Mount != "":
 			right = t(p.Mount, style.Green, false)
-		case p.FSType == "crypto_LUKS":
+		case p.Encrypted() && len(openedSides(d.Parts, p.Path)) > 0:
+			right = t("unlocked", style.Muted, false)
+		case p.Encrypted():
 			right = t("encrypted", style.Muted, false)
 		case !p.Mountable():
 			right = t("no filesystem", style.Muted, false)
@@ -370,14 +539,36 @@ func (m *Model) rowLine(i, w int) string {
 	return style.Fit(left+t(strings.Repeat(" ", pad), style.Fg, false)+right, w)
 }
 
-func (m *Model) statusLine() string {
+func (m *Model) passLine() string {
+	shown := strings.Repeat("•", len(m.pass))
+	if m.show {
+		shown = string(m.pass)
+	}
+	l := "     " + style.Text("Passphrase ", style.Muted, nil, false) +
+		style.Text(shown, style.Fg, nil, false) + style.Text("▏", style.Blue, nil, false)
+	if m.passErr != "" {
+		l += "  " + style.Text(m.passErr, style.Red, nil, false)
+	}
+	return l
+}
+
+// statusLines is the status as lines of at most w cells (at least one line,
+// maybe empty). Long messages wrap at spaces, and words longer than a line
+// break where they must.
+func (m *Model) statusLines(w int) []string {
+	col, text := style.Green, m.status
 	switch {
 	case m.busy != "":
-		return style.Text(style.Spinner(int(time.Since(m.t0)/(100*time.Millisecond)))+" "+m.busy+"…", style.Yellow, nil, false)
-	case m.status == "":
-		return ""
+		col = style.Yellow
+		text = style.Spinner(int(time.Since(m.t0)/(100*time.Millisecond))) + " " + m.busy + "…"
+	case text == "":
+		return []string{""}
 	case m.isErr:
-		return style.Text(m.status, style.Red, nil, false)
+		col = style.Red
 	}
-	return style.Text(m.status, style.Green, nil, false)
+	var out []string
+	for _, l := range strings.Split(ansi.Wrap(text, max(w, 1), ""), "\n") {
+		out = append(out, style.Text(l, col, nil, false))
+	}
+	return out
 }

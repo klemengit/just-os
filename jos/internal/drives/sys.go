@@ -10,9 +10,11 @@ import (
 )
 
 // Sys reads lsblk and acts through udisksctl (no root needed for removable drives).
-type Sys struct{}
+type Sys struct {
+	run runner // udisksctl; replaced in tests
+}
 
-func NewSys() *Sys { return &Sys{} }
+func NewSys() *Sys { return &Sys{run: udisks} }
 
 // flag accepts lsblk's booleans, which are true/false or "0"/"1" depending on the version.
 type flag bool
@@ -48,6 +50,20 @@ func (n node) part() Part {
 	return Part{Path: n.Path, Label: str(n.Label), FSType: str(n.FSType), Size: n.Size, Mount: str(n.Mount)}
 }
 
+// withOpened returns the partition and, after it, the opened side of an
+// unlocked encrypted partition (lsblk lists it as a child of type "crypt").
+func (n node) withOpened() []Part {
+	ps := []Part{n.part()}
+	for _, c := range n.Children {
+		if c.Type == "crypt" {
+			p := c.part()
+			p.Parent = n.Path
+			ps = append(ps, p)
+		}
+	}
+	return ps
+}
+
 // parse turns lsblk JSON into the removable drives: disks marked hotplug or
 // removable, with media in them (an empty card reader has size 0).
 func parse(data []byte) ([]Drive, error) {
@@ -65,11 +81,11 @@ func parse(data []byte) ([]Drive, error) {
 		d := Drive{Path: n.Path, Model: str(n.Model), Tran: str(n.Tran), Size: n.Size}
 		for _, c := range n.Children {
 			if c.Type == "part" {
-				d.Parts = append(d.Parts, c.part())
+				d.Parts = append(d.Parts, c.withOpened()...)
 			}
 		}
-		if len(n.Children) == 0 && str(n.FSType) != "" {
-			d.Parts = append(d.Parts, n.part()) // filesystem on the whole drive
+		if len(d.Parts) == 0 && str(n.FSType) != "" {
+			d.Parts = append(d.Parts, n.withOpened()...) // filesystem on the whole drive
 		}
 		ds = append(ds, d)
 	}
@@ -90,10 +106,16 @@ func (s *Sys) Drives() ([]Drive, error) {
 
 var gdbusErr = regexp.MustCompile(`GDBus\.Error:[\w.]+: `)
 
-// udisks runs udisksctl and returns its output, or its message as the error.
-func udisks(args ...string) (string, error) {
+// runner runs udisksctl with args and the bytes on its standard input (nil for
+// none) and returns its output, or its message as the error.
+type runner func(stdin []byte, args ...string) (string, error)
+
+func udisks(stdin []byte, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("udisksctl", append(args, "--no-user-interaction")...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(gdbusErr.ReplaceAllString(stderr.String(), ""))
@@ -106,7 +128,7 @@ func udisks(args ...string) (string, error) {
 }
 
 func (s *Sys) Mount(dev string) (string, error) {
-	out, err := udisks("mount", "-b", dev)
+	out, err := s.run(nil, "mount", "-b", dev)
 	if err != nil {
 		return "", err
 	}
@@ -118,11 +140,35 @@ func (s *Sys) Mount(dev string) (string, error) {
 }
 
 func (s *Sys) Unmount(dev string) error {
-	_, err := udisks("unmount", "-b", dev)
+	_, err := s.run(nil, "unmount", "-b", dev)
+	return err
+}
+
+// Unlock opens a LUKS partition. The passphrase goes to udisksctl on its
+// standard input (--key-file /dev/stdin), exactly as given: no newline is
+// added, and it is in no argument, so `ps` and the logs never show it.
+func (s *Sys) Unlock(dev string, pass []byte) (string, error) {
+	out, err := s.run(pass, "unlock", "-b", dev, "--key-file", "/dev/stdin")
+	if err != nil {
+		m := err.Error()
+		if strings.Contains(m, "Operation not permitted") || strings.Contains(m, "ncorrect passphrase") {
+			return "", ErrPassphrase
+		}
+		return "", err
+	}
+	// "Unlocked /dev/sdb1 as /dev/dm-0."
+	if _, as, ok := strings.Cut(out, " as "); ok {
+		return strings.TrimSuffix(strings.TrimSpace(as), "."), nil
+	}
+	return "", errors.New("unlocked, but udisksctl did not say where: " + out)
+}
+
+func (s *Sys) Lock(dev string) error {
+	_, err := s.run(nil, "lock", "-b", dev)
 	return err
 }
 
 func (s *Sys) PowerOff(disk string) error {
-	_, err := udisks("power-off", "-b", disk)
+	_, err := s.run(nil, "power-off", "-b", disk)
 	return err
 }
