@@ -331,6 +331,15 @@ end
 hl.bind(mainMod .. " + TAB",         hl.dsp.focus({ workspace = "m+1" }))
 hl.bind(mainMod .. " + SHIFT + TAB", hl.dsp.focus({ workspace = "m-1" }))
 
+-- Alt+Tab / Alt+Shift+Tab: next / previous window on this workspace, as Omarchy.
+-- The window also comes to the front, so floating ones are not left behind others.
+for keys, forward in pairs({ ["ALT + TAB"] = true, ["ALT + SHIFT + TAB"] = false }) do
+  hl.bind(keys, function()
+    hl.dispatch(hl.dsp.window.cycle_next({ next = forward }))
+    hl.dispatch(hl.dsp.window.bring_to_top())
+  end, { description = "dsp:window.cycle_next next=" .. tostring(forward) })
+end
+
 -- Between monitors, as on the main laptop: Super+H/J/K/L moves the active
 -- window to the monitor in that direction, Super+Shift+H/J/K/L the whole workspace.
 for key, dir in pairs({ H = "l", J = "d", K = "u", L = "r" }) do
