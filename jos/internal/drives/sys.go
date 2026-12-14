@@ -76,9 +76,12 @@ func parse(data []byte) ([]Drive, error) {
 	return ds, nil
 }
 
+// NAME must stay: without it lsblk lists partitions beside their disk, not as
+// its children, and parse finds no filesystems.
+const columns = "NAME,PATH,TYPE,SIZE,HOTPLUG,RM,LABEL,MODEL,MOUNTPOINT,FSTYPE,TRAN"
+
 func (s *Sys) Drives() ([]Drive, error) {
-	out, err := exec.Command("lsblk", "-J", "-b", "-o",
-		"PATH,TYPE,SIZE,HOTPLUG,RM,LABEL,MODEL,MOUNTPOINT,FSTYPE,TRAN").Output()
+	out, err := exec.Command("lsblk", "-J", "-b", "-o", columns).Output()
 	if err != nil {
 		return nil, errors.New("lsblk failed: " + err.Error())
 	}

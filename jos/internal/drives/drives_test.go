@@ -1,6 +1,9 @@
 package drives
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const sample = `{"blockdevices": [
  {"path":"/dev/sda","type":"disk","size":0,"hotplug":false,"rm":true,"label":null,"model":"SD/MMC CRW","mountpoint":null,"fstype":null,"tran":"usb"},
@@ -25,6 +28,16 @@ func TestParse(t *testing.T) {
 	if len(ds[1].Parts) != 1 || ds[1].Parts[0].Path != "/dev/sdc" || ds[1].Parts[0].Label != "RAW" {
 		t.Errorf("whole-disk filesystem not listed: %+v", ds[1])
 	}
+}
+
+// lsblk nests partitions under their disk only when NAME is among the columns.
+func TestColumnsHaveName(t *testing.T) {
+	for _, c := range strings.Split(columns, ",") {
+		if c == "NAME" {
+			return
+		}
+	}
+	t.Errorf("no NAME in %q", columns)
 }
 
 func TestHuman(t *testing.T) {
