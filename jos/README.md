@@ -29,11 +29,19 @@ Flags: `--demo` (fake in-memory backend, touches nothing; also `JOS_DEMO=1`),
 | j / k, arrows | move |
 | Enter | connect (saved: activate; new secured: password field; open: direct) |
 | Tab | show or hide the password |
+| Tab, Ctrl S in the 802.1X form | next field, show or hide the password |
 | d | disconnect |
 | f | forget saved network (then y to confirm) |
 | r | rescan |
 | w | Wi-Fi radio on/off |
 | q, Esc | quit |
+
+802.1X networks (eduroam, company Wi-Fi) ask for a username and password, the
+method (PEAP with MSCHAPv2 by default) and how to check the server: a CA file
+and the server name in its certificate. With only a server name the system CAs
+are used; with neither, it warns before connecting, because any network with
+that name could then collect the login. A university's CA and server name are on
+<https://cat.eduroam.org>. The form keeps its content after a failed login.
 
 ## jos display
 

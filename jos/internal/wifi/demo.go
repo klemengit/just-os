@@ -9,7 +9,7 @@ import (
 )
 
 // Demo is a fake in-memory backend: it never touches the network.
-// A password containing "wrong" is rejected.
+// A password containing "wrong" is rejected. FS is a new 802.1X network.
 type Demo struct {
 	mu    sync.Mutex
 	st    State
@@ -24,6 +24,7 @@ func NewDemo() *Demo {
 			{SSID: "HomeNet", Strength: 82, Sec: SecWPA2, Saved: true, Active: true},
 			{SSID: "HomeNet_5G", Strength: 64, Sec: SecWPA2, Saved: true},
 			{SSID: "eduroam", Strength: 71, Sec: SecEnterprise, Saved: true},
+			{SSID: "FS", Strength: 60, Sec: SecEnterprise},
 			{SSID: "Neighbour-2G", Strength: 55, Sec: SecWPA2},
 			{SSID: "Office", Strength: 48, Sec: SecWPA3},
 			{SSID: "CoffeeShop Guest", Strength: 42, Sec: SecOpen},
@@ -71,9 +72,12 @@ func (d *Demo) Rescan() error {
 	return nil
 }
 
-func (d *Demo) Connect(n Network, pw string) error {
+func (d *Demo) Connect(n Network, c Creds) error {
 	time.Sleep(d.delay)
-	if strings.Contains(pw, "wrong") {
+	if strings.Contains(c.Password, "wrong") {
+		if c.Ent != nil {
+			return ErrLogin
+		}
 		return ErrAuth
 	}
 	d.mu.Lock()

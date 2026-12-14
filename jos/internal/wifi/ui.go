@@ -15,6 +15,7 @@ type mode int
 const (
 	modeList mode = iota
 	modePassword
+	modeEnterprise
 	modeForget
 )
 
@@ -54,6 +55,7 @@ type Model struct {
 	pw     []rune
 	show   bool
 	pwErr  string
+	ent    *entForm
 	w, h   int
 	status string
 	skind  statusKind
@@ -162,6 +164,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cur = i
 			}
 		}
+		// the form belongs to the network it was opened on
+		if n, _ := m.selected(); m.mode != modeList && n.SSID != keep {
+			m.mode = modeList
+			m.setStatus(stErr, "%s is out of range", keep)
+		} else if n.Active && m.mode != modeForget {
+			m.mode = modeList // connected meanwhile, nothing left to ask
+		}
 		if m.scanning && m.st.LastScan != m.scanFrom {
 			m.scanning = false
 		}
@@ -174,10 +183,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.failed[msg.ssid] = msg.err.Error()
 			m.setStatus(stErr, "%s: %v", msg.ssid, msg.err)
-			if msg.err == ErrAuth {
+			switch msg.err {
+			case ErrAuth:
 				m.status += " (saved? f forgets it)"
+			case ErrLogin:
+				if m.ent != nil && m.ent.ssid == msg.ssid {
+					m.status += ": username, password or server check"
+				} else { // a saved profile
+					m.status += " (f forgets it)"
+				}
 			}
 		} else {
+			if m.ent != nil && m.ent.ssid == msg.ssid {
+				m.ent = nil
+			}
 			delete(m.failed, msg.ssid)
 			m.setStatus(stOK, "Connected to %s", msg.ssid)
 		}
@@ -193,6 +212,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == modePassword {
 			m.pw = append(m.pw, []rune(strings.TrimSpace(msg.Content))...)
 		}
+		if m.mode == modeEnterprise {
+			m.ent.paste(msg.Content)
+		}
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	}
@@ -207,6 +229,8 @@ func (m *Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch m.mode {
 	case modePassword:
 		return m.keyPassword(k, s)
+	case modeEnterprise:
+		return m.keyEnterprise(k, s)
 	case modeForget:
 		if n, ok := m.selected(); ok && s == "y" {
 			m.mode = modeList
@@ -260,23 +284,27 @@ func (m *Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			break
 		}
 		if n.Sec == SecEnterprise && !n.Saved {
-			m.setStatus(stErr, "802.1X networks are not supported here")
+			if m.ent == nil || m.ent.ssid != n.SSID {
+				m.ent = &entForm{ssid: n.SSID}
+			}
+			m.ent.edited()
+			m.mode = modeEnterprise
 			break
 		}
 		if n.Sec.Secured() && !n.Saved {
 			m.mode, m.pw, m.show, m.pwErr = modePassword, nil, false, ""
 			break
 		}
-		return m, m.connect(n, "")
+		return m, m.connect(n, Creds{})
 	}
 	return m, nil
 }
 
-func (m *Model) connect(n Network, pw string) tea.Cmd {
+func (m *Model) connect(n Network, c Creds) tea.Cmd {
 	m.connecting = n.SSID
 	delete(m.failed, n.SSID)
 	return tea.Batch(m.tickCmd(), func() tea.Msg {
-		return connMsg{n.SSID, m.be.Connect(n, pw)}
+		return connMsg{n.SSID, m.be.Connect(n, c)}
 	})
 }
 
@@ -299,7 +327,7 @@ func (m *Model) keyPassword(k tea.KeyPressMsg, s string) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.mode = modeList
-		return m, m.connect(n, string(m.pw))
+		return m, m.connect(n, Creds{Password: string(m.pw)})
 	default:
 		if t := k.Key().Text; t != "" {
 			m.pw = append(m.pw, []rune(t)...)
@@ -485,8 +513,18 @@ func (m *Model) render(termW, termH int) string {
 			if sel && m.mode == modePassword {
 				ll = append(ll, m.pwLine(iw))
 			}
+			if sel && m.mode == modeEnterprise {
+				ll = append(ll, m.ent.lines(iw)...)
+			}
 			if sel {
 				selLast = len(ll) - 1
+				// a short window cannot show the whole form: follow the field
+				if m.mode == modeEnterprise && selLast-selFirst >= bodyH {
+					selLast = selFirst + 1 + m.ent.cur
+					if m.ent.cur > 0 {
+						selFirst = selLast
+					}
+				}
 			}
 		}
 		if bodyH < 1 {
@@ -545,6 +583,9 @@ func (m *Model) statusLine() string {
 				style.Text("?", style.Yellow, nil, false)
 		}
 	}
+	if m.mode == modeEnterprise && m.ent.warned {
+		return style.Text("Not verified, may be a fake. ⏎ again: connect", style.Yellow, nil, false)
+	}
 	switch m.skind {
 	case stOK:
 		if m.status != "" {
@@ -566,6 +607,8 @@ func (m *Model) helpLine() string {
 	switch m.mode {
 	case modePassword:
 		return style.Help("⏎", "connect", "tab", "show", "^u", "clear", "esc", "cancel")
+	case modeEnterprise:
+		return style.Help("tab", "next", "⏎", "connect", "^s", "show", "^u", "clear", "esc", "cancel")
 	case modeForget:
 		return style.Help("y", "forget", "esc", "cancel")
 	}

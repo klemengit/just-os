@@ -46,14 +46,24 @@ type State struct {
 	Networks []Network
 }
 
-// ErrAuth means the password was rejected.
-var ErrAuth = errors.New("wrong password")
+var (
+	// ErrAuth means the password was rejected.
+	ErrAuth = errors.New("wrong password")
+	// ErrLogin means an 802.1X login failed; NetworkManager does not say which part.
+	ErrLogin = errors.New("login rejected")
+)
+
+// Creds is what a new network needs to connect. Ent is set for 802.1X only.
+type Creds struct {
+	Password string
+	Ent      *Enterprise
+}
 
 // Backend is everything the UI needs from the system.
 type Backend interface {
 	Snapshot() (State, error)
 	Rescan() error
-	Connect(n Network, password string) error // blocks until connected or failed
+	Connect(n Network, c Creds) error // blocks until connected or failed
 	Disconnect() error
 	Forget(n Network) error
 	SetRadio(on bool) error

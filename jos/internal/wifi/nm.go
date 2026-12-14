@@ -333,13 +333,44 @@ func reasonText(r uint32) error {
 	return fmt.Errorf("connection failed (reason %d)", r)
 }
 
-func (n *NM) Connect(net Network, pw string) error {
+// profile is the NetworkManager profile for a network that is not saved yet.
+func profile(net Network, c Creds) (map[string]map[string]dbus.Variant, error) {
+	sets := map[string]map[string]dbus.Variant{
+		"connection":      {"type": dbus.MakeVariant("802-11-wireless"), "id": dbus.MakeVariant(net.SSID)},
+		"802-11-wireless": {"ssid": dbus.MakeVariant([]byte(net.SSID))},
+	}
+	sec := func(mgmt, key string) {
+		s := map[string]dbus.Variant{"key-mgmt": dbus.MakeVariant(mgmt)}
+		if key != "" {
+			s[key] = dbus.MakeVariant(c.Password)
+		}
+		sets["802-11-wireless-security"] = s
+	}
+	switch net.Sec {
+	case SecWEP:
+		sec("none", "wep-key0")
+	case SecWPA3:
+		sec("sae", "psk")
+	case SecWPA, SecWPA2:
+		sec("wpa-psk", "psk")
+	case SecEnterprise:
+		if c.Ent == nil {
+			return nil, fmt.Errorf("802.1X networks need a username")
+		}
+		x, err := c.Ent.settings(c.Password)
+		if err != nil {
+			return nil, err
+		}
+		sec("wpa-eap", "")
+		sets["802-1x"] = x
+	}
+	return sets, nil
+}
+
+func (n *NM) Connect(net Network, c Creds) error {
 	dev, err := n.findDevice()
 	if err != nil || dev == "" {
 		return fmt.Errorf("no Wi-Fi device")
-	}
-	if net.Sec == SecEnterprise && !net.Saved {
-		return fmt.Errorf("802.1X networks need a saved profile")
 	}
 	w := make(chan devChange, 16)
 	n.mu.Lock()
@@ -356,20 +387,9 @@ func (n *NM) Connect(net Network, pw string) error {
 	if net.Saved {
 		err = n.obj(nmPath).Call(nmDest+".ActivateConnection", 0, net.conn, dev, net.ap).Err
 	} else {
-		sets := map[string]map[string]dbus.Variant{
-			"connection":      {"type": dbus.MakeVariant("802-11-wireless"), "id": dbus.MakeVariant(net.SSID)},
-			"802-11-wireless": {"ssid": dbus.MakeVariant([]byte(net.SSID))},
-		}
-		switch net.Sec {
-		case SecWEP:
-			sets["802-11-wireless-security"] = map[string]dbus.Variant{
-				"key-mgmt": dbus.MakeVariant("none"), "wep-key0": dbus.MakeVariant(pw)}
-		case SecWPA3:
-			sets["802-11-wireless-security"] = map[string]dbus.Variant{
-				"key-mgmt": dbus.MakeVariant("sae"), "psk": dbus.MakeVariant(pw)}
-		case SecWPA, SecWPA2:
-			sets["802-11-wireless-security"] = map[string]dbus.Variant{
-				"key-mgmt": dbus.MakeVariant("wpa-psk"), "psk": dbus.MakeVariant(pw)}
+		sets, perr := profile(net, c)
+		if perr != nil {
+			return perr
 		}
 		var active dbus.ObjectPath
 		err = n.obj(nmPath).Call(nmDest+".AddAndActivateConnection", 0, sets, dev, net.ap).Store(&added, &active)
@@ -381,8 +401,8 @@ func (n *NM) Connect(net Network, pw string) error {
 	timeout := time.After(45 * time.Second)
 	for {
 		select {
-		case c := <-w:
-			switch c.state {
+		case ch := <-w:
+			switch ch.state {
 			case stActivated:
 				n.invalidateSaved()
 				return nil
@@ -391,7 +411,11 @@ func (n *NM) Connect(net Network, pw string) error {
 					n.obj(added).Call(ifConn+".Delete", 0)
 					n.invalidateSaved()
 				}
-				return reasonText(c.reason)
+				err := reasonText(ch.reason)
+				if err == ErrAuth && net.Sec == SecEnterprise {
+					err = ErrLogin
+				}
+				return err
 			}
 		case <-timeout:
 			if added != "" {
