@@ -1,9 +1,26 @@
 #!/bin/sh
-# jos-nightlight: toggle a warm screen (hyprsunset at 4000 K).
+# jos-nightlight: toggle a warm screen (hyprsunset, 4000 K unless set).
 # jos-nightlight --status: print Waybar JSON for the bar icon.
+# The warm temperature comes from the line "temperature=5000" in
+# ~/.config/just-os/nightlight (whole number, 1000 to 5999; the bar counts 6000 K
+# and up as off). It is read as text, never run.
 ON=4000
 # The reply is a bare number; anything else (no hyprsunset running) counts as off.
 temp() { hyprctl hyprsunset temperature 2>/dev/null | grep -x '[0-9]\+'; }
+
+# on_temp: the warm temperature, 4000 for a missing file or line; a bad value
+# is reported on stderr and replaced by 4000.
+on_temp() {
+    v=$(sed -n 's/^[[:space:]]*temperature[[:space:]]*=/=/p' \
+        "${XDG_CONFIG_HOME:-$HOME/.config}/just-os/nightlight" 2>/dev/null | head -n 1)
+    [ -n "$v" ] || { echo $ON; return; }
+    v=$(printf '%s' "${v#=}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    case $v in
+    [1-5][0-9][0-9][0-9]) echo "$v" ;;
+    *) echo "jos-nightlight: temperature=$v in the nightlight file is not a whole number from 1000 to 5999, using $ON" >&2
+       echo $ON ;;
+    esac
+}
 
 if [ "$1" = --status ]; then
     t=$(temp)
@@ -22,7 +39,7 @@ if ! pgrep -x hyprsunset >/dev/null; then
 fi
 
 t=$(temp)
-if [ -n "$t" ] && [ "$t" -lt 6000 ]; then target=6500; else target=$ON; fi
+if [ -n "$t" ] && [ "$t" -lt 6000 ]; then target=6500; else target=$(on_temp); fi
 
 # A hyprsunset that is still starting applies its default at the end of its
 # start, so send the value again until it holds.

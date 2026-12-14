@@ -156,7 +156,7 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
 | Updates | `jos update` (read the news it shows first). Reboot when it says so. |
 | Links | `BROWSER=jos-open` opens links detached from the terminal. |
 | Default browser | Brave Origin (`/etc/xdg/mimeapps.list`). Change: `xdg-settings set default-web-browser NAME.desktop` (writes `~/.config/mimeapps.list`, which wins). |
-| Night light | `jos-nightlight` (hyprsunset, 4000 K). |
+| Night light | `jos-nightlight` (hyprsunset, 4000 K). Another warm temperature: a line `temperature=5000` (1000 to 5999) in `~/.config/just-os/nightlight`. |
 | Install logs | `/var/log/jos-install.log` (the installer's full output). Others: `journalctl -b`, `journalctl --user -b`. |
 | State | `~/.local/state/just-os/` holds choices and records; safe to read, do not edit by hand. |
 
