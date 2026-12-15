@@ -516,6 +516,10 @@ fi
 efibootmgr -q --create --disk "$JOS_DISK" --part "$(lsblk -dno PARTN "$esp")" --label Limine \
     --loader '\EFI\limine\BOOTX64.EFI'
 
+# DNS through systemd-resolved (install/16-dns.sh): the link is made here,
+# outside the chroot, because arch-chroot mounts its own resolv.conf over it.
+ln -sf ../run/systemd/resolve/stub-resolv.conf /mnt/etc/resolv.conf
+
 phase_times
 cp "$log" /mnt/var/log/jos-install.log
 say "Unmounting"

@@ -112,3 +112,6 @@ if [ ! -e "$skills/just-os" ] && [ ! -L "$skills/just-os" ]; then
     runuser -u "$user" -- ln -s "$share/claude/skills/just-os" "$skills/just-os"
     echo "wrote $skills/just-os"
 fi
+
+# DNS through systemd-resolved on machines installed before it was a step
+systemd-detect-virt -q --chroot || sh "$src/install/16-dns.sh"
