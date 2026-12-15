@@ -196,7 +196,7 @@ func (m *Model) clockPanel(w, maxRows int) []string {
 			bg, bold, nc = style.Sel, true, style.Blue
 		}
 		t := func(s string, c col, b bool) string { return style.Text(s, c, bg, b) }
-		name := style.Fit(t(r.Name, nc, bold), nameW)
+		name := t(style.Fit(r.Name, nameW), nc, bold)
 		var line string
 		if r.Unknown {
 			line = name + t(" unknown zone", style.Dim, false)
