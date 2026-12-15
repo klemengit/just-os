@@ -384,6 +384,7 @@ focus_or_launch(mainMod .. " + B", "^brave-origin", "brave-origin")
 scratchpad_app(mainMod .. " + SHIFT + T", "activity", "^btop$", "foot --app-id=btop -e btop")
 
 -- Laptop multimedia keys for volume and LCD brightness
+hl.bind("XF86PowerOff",         hl.dsp.exec_cmd("jos-menu System")) -- short press; hold = power off (logind)
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
 hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      { locked = true, repeating = true })
 hl.bind("XF86AudioMute",        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),     { locked = true, repeating = true })

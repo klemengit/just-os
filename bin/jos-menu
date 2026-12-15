@@ -69,5 +69,6 @@ job() {
 case $1 in
     --job) job "$2" ;;
     --confirm) q=$2; shift 2; confirm "$q" && exec "$@" ;;
-    *)     menu_top ;;
+    '')    menu_top ;;
+    *)     menu_category "$1" ;; # jos-menu CATEGORY: open one category
 esac

@@ -71,6 +71,24 @@ CONF
 
 # User services can start at boot, before any login shell adds ~/.local/bin to
 # the PATH; without this they do not find the programs there.
+# Power button (also a dock's): a short press opens the System menu (Hyprland
+# binds XF86PowerOff), holding it powers off. Default was: off at once.
+put /etc/systemd/logind.conf.d/50-just-os-power.conf <<'CONF' && pkill -HUP -x systemd-logind 2>/dev/null || true
+# just-os: power button opens the System menu (Hyprland); hold to power off
+[Login]
+HandlePowerKey=ignore
+HandlePowerKeyLongPress=poweroff
+CONF
+
+# A program that does not stop gets 10 s at shutdown, not 90 s.
+for f in system user; do
+    put /etc/systemd/$f.conf.d/50-just-os-timeout.conf <<'CONF'
+# just-os: 10 s for a program to stop (default 90 s)
+[Manager]
+DefaultTimeoutStopSec=10s
+CONF
+done
+
 put /etc/environment.d/50-just-os.conf <<'CONF'
 PATH=$PATH:$HOME/.local/bin
 CONF
