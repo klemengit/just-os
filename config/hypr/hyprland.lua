@@ -79,6 +79,9 @@ end)
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 hl.env("LANG", "en_US.UTF-8")
+-- Qt apps draw natively on Wayland (through XWayland they are blurred on a
+-- scaled screen); X is the fallback for a Qt without the Wayland plugin.
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 
 
 -----------------------
