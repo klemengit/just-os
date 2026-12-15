@@ -5,7 +5,10 @@
 # A forwarded agent (ssh -A) that is already set is kept.
 [ -n "$SSH_AUTH_SOCK" ] || export SSH_AUTH_SOCK=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-agent.socket
 
-# Start Hyprland on tty1 after autologin
+# Start Hyprland on tty1 after autologin. Wait while another console is shown:
+# started in the background, Hyprland gets no screen and skips the laptop
+# keyboard and touchpad.
 if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then
+    while [ "$(cat /sys/class/tty/tty0/active 2>/dev/null || echo tty1)" != tty1 ]; do sleep 1; done
     exec start-hyprland
 fi
