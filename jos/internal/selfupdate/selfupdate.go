@@ -141,6 +141,15 @@ func (u *Updater) Update() error {
 	if err := u.live(nil, "sudo", "env", "JOS_USER="+u.User, "sh", filepath.Join(u.Src, "install/00-files.sh")); err != nil {
 		return fmt.Errorf("install/00-files.sh: %w", err)
 	}
+	if before != "" && before != after {
+		files, _ := git(u.Src, "diff", "--name-only", before, after)
+		for _, c := range reloads(files) {
+			// not running (a console, ssh): the next login reads the new files
+			if err := u.live(nil, c[0], c[1:]...); err != nil {
+				u.say("note   %s did not reload; the new settings come with the next login", c[0])
+			}
+		}
+	}
 
 	if _, err := os.Stat(filepath.Join(u.Home, ".local/share/jos-home/.git")); err != nil {
 		u.say("skip   jos sync: no jos-home yet (jos sync URL)")
@@ -150,6 +159,28 @@ func (u *Updater) Update() error {
 		return fmt.Errorf("jos sync had problems")
 	}
 	return nil
+}
+
+// reloads lists the commands that make running programs read their new
+// defaults, for the files an update changed (one path per line).
+func reloads(files string) [][]string {
+	var hypr, bar, mako bool
+	for _, f := range strings.Split(files, "\n") {
+		hypr = hypr || strings.HasPrefix(f, "config/hypr/")
+		bar = bar || strings.HasPrefix(f, "config/waybar/")
+		mako = mako || strings.HasPrefix(f, "config/mako/")
+	}
+	var out [][]string
+	if hypr {
+		out = append(out, []string{"hyprctl", "reload", "config-only"}) // leaves the monitors alone
+	}
+	if bar {
+		out = append(out, []string{"pkill", "-USR2", "-x", "waybar"})
+	}
+	if mako {
+		out = append(out, []string{"makoctl", "reload"})
+	}
+	return out
 }
 
 func short(h string) string {

@@ -79,3 +79,20 @@ func TestUpdate(t *testing.T) {
 		t.Error("want error")
 	}
 }
+
+func TestReloads(t *testing.T) {
+	for files, want := range map[string]string{
+		"": "", "README.md\njos/main.go": "",
+		"config/waybar/config.jsonc\nbin/jos-osd":                        "pkill",
+		"config/hypr/hyprland.lua\nconfig/hypr/monitors.lua":             "hyprctl",
+		"config/mako/config\nconfig/waybar/style.css\nconfig/hypr/a.lua": "hyprctl pkill makoctl",
+	} {
+		var got []string
+		for _, c := range reloads(files) {
+			got = append(got, c[0])
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("reloads(%q) = %v, want %q", files, got, want)
+		}
+	}
+}
