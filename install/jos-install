@@ -22,6 +22,11 @@
 #   JOS_CMDLINE_EXTRA (extra kernel parameters, e.g. console=ttyS0)
 # The output of every command goes to /tmp/jos-install.log (copied to
 # /var/log/jos-install.log on the new system); the screen shows one line per phase.
+# On an offline ISO (make-iso --offline: /opt/jos-offline, JOS_OFFLINE_DIR
+# changes it) every package comes from that folder and no network is used:
+# pacstrap and the steps in the chroot read it as a file:// mirror, the
+# just-os checkout comes from a git bundle, and jos-home is left for the first
+# login (it needs the network). The target gets the normal mirrors in the end.
 set -eEu -o pipefail
 
 src=$(cd "$(dirname "$0")/.." && pwd)
@@ -58,6 +63,8 @@ esac
 [ -d /sys/firmware/efi/efivars ] || die "not booted in UEFI mode (Limine is installed as a UEFI loader)"
 [ -f "$src/config/packages" ] || die "run it from the just-os repo (install/jos-install)"
 . "$src/install/lib.sh"
+offline=$(offline_dir || true) # the offline package folder of the ISO, or empty
+off_in=/mnt/jos-offline        # where the chroot sees it (/mnt/mnt/jos-offline from here)
 
 # ---- questions ------------------------------------------------------------
 
@@ -236,6 +243,21 @@ say "Preparing the live system (keyring, mirrors)"
 systemctl start pacman-init.service || true
 systemctl stop reflector.service || true
 sh "$src/install/05-mirrors.sh"
+if [ -n "$offline" ]; then
+    # Signatures need no network time, only a clock that is not before the
+    # keys: Arch's packager keys are dated. A clock more than a week behind the
+    # day the package set was made is wrong; set it to that day and make the
+    # keyring again (it was made at boot with the wrong date). A roughly right
+    # clock is left alone. timesyncd corrects it once the machine is online.
+    built=$(cat "$offline/built" 2>/dev/null || echo 0)
+    if [ "$(date +%s)" -lt $((built - 7 * 86400)) ]; then
+        say "The clock ($(date -u '+%Y-%m-%d')) is behind the package set; setting it to $(date -u -d "@$built" '+%Y-%m-%d %H:%M') UTC"
+        date -u -s "@$built"
+        rm -rf /etc/pacman.d/gnupg
+        pacman-key --init
+        pacman-key --populate archlinux
+    fi
+fi
 
 umount -R /mnt 2>/dev/null || true
 cryptsetup close root 2>/dev/null || true
@@ -315,7 +337,7 @@ fi
 # pacstrap and the steps find them. After a failed or skipped download,
 # pacstrap downloads everything as before.
 pf=/run/jos-prefetch
-if [ -f "$pf/lock" ]; then
+if [ -z "$offline" ] && [ -f "$pf/lock" ]; then
     exec 9>>"$pf/lock"
     if ! flock -n 9; then
         say "Waiting for the package download (started during the questions)"
@@ -332,10 +354,45 @@ if [ -f "$pf/lock" ]; then
         find /var/cache/pacman/pkg -maxdepth 1 -type f -name '*.pkg.tar.*' -exec mv -t /mnt/var/cache/pacman/pkg {} +
     fi
 fi
+# Offline: the folder on the ISO is the mirror of both repos (a pacman config
+# of its own for pacstrap), so signatures are checked as with any mirror. In
+# the chroot the folder is bind-mounted and the target's mirrorlist points at
+# it until offline_off puts the normal mirrors back (05-mirrors.sh).
+offline_on() {
+    mkdir -p /mnt$off_in
+    mountpoint -q /mnt$off_in || mount --bind -o ro "$offline" /mnt$off_in
+    [ -f /mnt/etc/pacman.d/mirrorlist.bak ] || cp /mnt/etc/pacman.d/mirrorlist /mnt/etc/pacman.d/mirrorlist.bak
+    echo "Server = file://$off_in/repo" > /mnt/etc/pacman.d/mirrorlist
+}
+offline_off() {
+    in_target sh /root/just-os/install/05-mirrors.sh # the normal mirrors, as every install has
+    umount /mnt$off_in
+    rmdir /mnt$off_in
+}
 say "Installing packages (pacstrap, the longest part)"
 mapfile -t pkgs < <(install_packages "$src")
-pacstrap -K /mnt "${pkgs[@]}"
+if [ -n "$offline" ]; then
+    cat > /tmp/jos-offline-pacman.conf <<CONF
+[options]
+HoldPkg = pacman glibc
+Architecture = auto
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+[core]
+Server = file://$offline/repo
+[extra]
+Server = file://$offline/repo
+CONF
+    pacstrap -C /tmp/jos-offline-pacman.conf -K /mnt "${pkgs[@]}"
+    # the sync databases of the package set, with the mirror's file dates, so
+    # that pacman -Syu on the installed system fetches newer ones as usual
+    mkdir -p /mnt/var/lib/pacman/sync
+    install -p -m 644 "$offline/repo/core.db" "$offline/repo/extra.db" /mnt/var/lib/pacman/sync/
+else
+    pacstrap -K /mnt "${pkgs[@]}"
+fi
 genfstab -U /mnt >> /mnt/etc/fstab
+[ -z "$offline" ] || offline_on
 
 say "Setting up locale, time, keyboard, $JOS_HOSTNAME and user $JOS_USER"
 sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /mnt/etc/locale.gen
@@ -398,7 +455,7 @@ say "Putting the just-os files in place"
 rm -rf /mnt/root/just-os
 mkdir -p /mnt/root/just-os
 tar -C "$src" --exclude=.git -cf - . | tar -C /mnt/root/just-os --no-same-owner -xf -
-in_target env JOS_USER="$JOS_USER" sh /root/just-os/install/00-files.sh
+in_target env JOS_USER="$JOS_USER" ${offline:+JOS_OFFLINE=1} sh /root/just-os/install/00-files.sh
 
 say "Building the initramfs (sd-encrypt, snapshot overlay)"
 sed -i 's/^HOOKS=.*/HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems sd-btrfs-overlayfs fsck)/' \
@@ -446,22 +503,37 @@ for s in /mnt/root/just-os/install/[0-9]*.sh; do
     s=${s##*/}
     [ "$s" = 00-files.sh ] && continue
     say "Step $s"
-    in_target env JOS_USER="$JOS_USER" sh "/root/just-os/install/$s"
+    in_target env JOS_USER="$JOS_USER" ${offline:+JOS_OFFLINE=1} sh "/root/just-os/install/$s"
+    [ -z "$offline" ] || [ "$s" != 05-mirrors.sh ] || offline_on # 05 wrote the normal mirrors
 done
 
 # A git checkout of just-os that `jos self-update` pulls. The ISO copy has no
-# .git, so clone when online. If that fails (offline, or the repo is private and
+# .git. Offline ISO: the checkout comes from the git bundle of the commit the
+# ISO was made from (origin is set to GitHub, so a pull fetches what is newer).
+# Otherwise clone when online. If that fails (offline, or the repo is private and
 # there is no login yet), jos self-update clones it on first use.
-# What failed for lack of a GitHub login; ~/.local/state/just-os/pending-github
+# What failed for lack of a GitHub login or network; ~/.local/state/just-os/pending-github
 # tells jos-github-login (offered once at first login) what to finish.
 pending=
-say "Cloning just-os for updates"
-in_target sh -c '
-    d=/home/$1/.local/share/just-os
-    [ -e "$d/.git" ] && exit 0
-    runuser -u "$1" -- env -u XDG_DATA_HOME GIT_TERMINAL_PROMPT=0 HOME="/home/$1" \
-        git clone --quiet https://github.com/klemengit/just-os "$d"' - "$JOS_USER" ||
-    { say "No clone now; jos self-update clones it later (needs gh auth login)"; pending="just-os=missing"; }
+remote=https://github.com/klemengit/just-os
+if [ -n "$offline" ] && [ -f "$offline/just-os.bundle" ]; then
+    say "Putting the just-os checkout in place (from the ISO)"
+    in_target sh -c '
+        d=/home/$1/.local/share/just-os
+        [ -e "$d/.git" ] && exit 0
+        runuser -u "$1" -- env -u XDG_DATA_HOME GIT_TERMINAL_PROMPT=0 HOME="/home/$1" \
+            git clone --quiet "$2" "$d" &&
+        runuser -u "$1" -- git -C "$d" remote set-url origin "$3"' - "$JOS_USER" "$off_in/just-os.bundle" "$remote" ||
+        { say "No checkout from the ISO; jos self-update clones it later (needs the network)"; pending="just-os=missing"; }
+else
+    say "Cloning just-os for updates"
+    in_target sh -c '
+        d=/home/$1/.local/share/just-os
+        [ -e "$d/.git" ] && exit 0
+        runuser -u "$1" -- env -u XDG_DATA_HOME GIT_TERMINAL_PROMPT=0 HOME="/home/$1" \
+            git clone --quiet "$2" "$d"' - "$JOS_USER" "$remote" ||
+        { say "No clone now; jos self-update clones it later (needs gh auth login)"; pending="just-os=missing"; }
+fi
 
 if [ -n "$JOS_GIT_NAME$JOS_GIT_EMAIL" ]; then
     say "Git identity for $JOS_USER"
@@ -471,7 +543,16 @@ if [ -n "$JOS_GIT_NAME$JOS_GIT_EMAIL" ]; then
         - "$JOS_USER" "$JOS_GIT_NAME" "$JOS_GIT_EMAIL" || say "Could not write the git identity; set it later with git config --global"
 fi
 
-if [ -n "$JOS_HOME_URL" ]; then
+# Offline: the normal mirrors go back before anything that may use the network.
+[ -z "$offline" ] || offline_off
+
+if [ -n "$JOS_HOME_URL" ] && [ -n "$offline" ]; then
+    # jos sync installs packages, and the sync databases are those of the ISO
+    # (older mirrors no longer have those versions): not now. The first login
+    # (jos-github-login) updates the system and applies it once online.
+    say "jos-home needs the network: it is applied at your first login, once the new system is online"
+    pending="${pending:+$pending$'\n'}home=$JOS_HOME_URL"
+elif [ -n "$JOS_HOME_URL" ]; then
     say "Applying jos-home: jos sync $JOS_HOME_URL"
     # jos sync installs packages with sudo; allowed without a password only for this run
     echo "$JOS_USER ALL=(ALL:ALL) NOPASSWD: ALL" > /mnt/etc/sudoers.d/99-jos-install

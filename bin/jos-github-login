@@ -5,7 +5,10 @@
 #   jos-github-login --first  at login: if the installer left work pending and
 #                             you were not asked yet, open a terminal that asks
 # The installer writes ~/.local/state/just-os/pending-github: "just-os=missing"
-# (no checkout) and/or "home=URL" (jos sync failed).
+# (no checkout) and/or "home=URL" (jos sync failed, or the install was offline).
+# Without a network it only says so (and is offered again at the next login);
+# a system installed from the offline ISO has old package lists, so before the
+# jos-home is applied it runs jos update once.
 state=${XDG_STATE_HOME:-$HOME/.local/state}/just-os
 pending=$state/pending-github
 asked=$state/github-asked
@@ -15,7 +18,20 @@ if [ "$1" = --first ]; then
     exec foot --app-id=jos-popup -e "$0" --ask
 fi
 
+# network: any answer from GitHub counts
+online() { curl -s -o /dev/null --max-time 6 https://github.com; }
+no_network() {
+    echo "No network yet, so GitHub cannot be reached$( [ -f "$pending" ] && echo " and your jos-home cannot be applied" )."
+    echo "Join a network: jos wifi (Super Space, then Wi-Fi), or plug in a cable."
+    echo "Then run jos-github-login. This window opens again at the next login until it is done."
+}
+
 if [ "$1" = --ask ]; then
+    if ! online; then
+        no_network
+        read -r -p "Press Enter to close." _
+        exit 0
+    fi
     read -r -p "Log in to GitHub now? (just-os and your jos-home are private) [Y/n] " a
     case $a in
     n* | N*)
@@ -27,6 +43,10 @@ if [ "$1" = --ask ]; then
     esac
 fi
 
+if ! online; then
+    no_network
+    exit 1
+fi
 if gh auth status >/dev/null 2>&1; then
     echo "Already logged in to GitHub."
 else
@@ -47,6 +67,12 @@ if [ ! -d "$HOME/.local/share/just-os/.git" ]; then
 fi
 url=$(sed -n 's/^home=//p' "$pending" 2>/dev/null)
 if [ -n "$url" ]; then
+    # package lists older than 2 days (a system from the offline ISO): the
+    # mirrors no longer have those versions, so update first
+    if [ -n "$(find /var/lib/pacman/sync/core.db -mtime +2 2>/dev/null)" ]; then
+        echo "The package lists are from the day the installer was made. Updating the system first (jos update)."
+        jos update || status=1
+    fi
     echo "Applying your jos-home"
     if [ -d "$HOME/.local/share/jos-home/.git" ]; then jos sync || status=1; else jos sync "$url" || status=1; fi
 fi
