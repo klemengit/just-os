@@ -22,12 +22,25 @@ put /etc/NetworkManager/conf.d/dns-resolved.conf <<'CONF'
 dns=systemd-resolved
 CONF
 
+# No LLMNR: it asks every device on the local network for a name, and on a
+# shared network any of them can answer falsely. mDNS (.local) is avahi's job.
+new=$(put /etc/systemd/resolved.conf.d/50-just-os.conf <<'CONF'
+# just-os: no name lookups by asking the local network (install/16-dns.sh)
+[Resolve]
+LLMNR=no
+MulticastDNS=no
+CONF
+)
+[ -z "$new" ] || echo "$new"
+
 if systemd-detect-virt -q --chroot; then
     systemctl enable systemd-resolved.service
     exit 0
 fi
 
 systemctl is-enabled -q systemd-resolved.service || systemctl enable --now systemd-resolved.service
+# reload, not restart: a restart loses the DNS a VPN has set on its link
+[ -z "$new" ] || systemctl reload systemd-resolved.service
 stub=/run/systemd/resolve/stub-resolv.conf
 [ "$(readlink /etc/resolv.conf || true)" = "$stub" ] && exit 0
 
