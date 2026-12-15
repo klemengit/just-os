@@ -52,11 +52,13 @@ ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x03
 CONF
 fi
 
-# (the names are in a variable, so the live USB does not carry 350 MB for everyone)
+# (the names are in a variable, so the live USB does not carry 350 MB for everyone;
+# the offline ISO does carry them: it has to serve every machine)
+# jos-offline-packages: nvidia-open nvidia-open-lts
 # shellcheck disable=SC2086
 if ! pacman -S --needed --noconfirm $pkgs; then
     # the machine works with nouveau too, so this does not stop an install
-    echo "35-nvidia: could not install the driver; run this step again later" >&2
+    echo "35-nvidia: could not install the driver; run this step again later (online: jos update, then sudo sh install/35-nvidia.sh)" >&2
     exit 0
 fi
 echo "35-nvidia: driver installed ($(echo $pkgs)); it is used after a reboot"

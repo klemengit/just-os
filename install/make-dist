@@ -1,21 +1,75 @@
 #!/bin/sh
 # Make the ready-made files that jos-install uses instead of building on the new
 # machine. Run on a dev machine (Arch, Go, git, base-devel) before copying the
-# repo to the USB stick:  sh install/make-dist [--force]
+# repo to the USB stick:  sh install/make-dist [--force] [lss] [aur]
 #   dist/jos                        the jos binary (static, linux/amd64)
 #   dist/limine-snapper-sync-*.pkg.tar.zst   the AUR package, built with makepkg
+#   dist/NAME-*.pkg.tar.zst         every AUR package of config/packages-aur,
+#                                   built with makepkg (the -debug package is not kept)
 #   dist/MANIFEST                   sha256, file, name, version (one line each)
-# dist/ is not in git. The package is only rebuilt when the AUR has a newer
-# version than the one in dist/ (or with --force): the build needs gradle, a
-# GraalVM download and about 9 GB RAM, so it runs capped (JOS_BUILD_MEM, default
-# 10G, and 300% CPU) and nice. makepkg -s asks for the sudo password to install
-# gradle, which is removed again afterwards.
+# dist/ is not in git. A package is only rebuilt when the AUR has a newer
+# version than the one in dist/ (or with --force). limine-snapper-sync needs
+# gradle, a GraalVM download and about 9 GB RAM, so it runs capped
+# (JOS_BUILD_MEM, default 10G, and 300% CPU) and nice; the other packages are
+# repackaged binaries and run capped at JOS_AUR_MEM (default 4G). A build
+# that needs packages that are not installed asks for the sudo password
+# (makepkg -s), and they are removed again afterwards.
+# JOS_DIST puts dist/ somewhere else. Names after the options say which package groups to make: lss, aur (default
+# both). jos is always built.
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
-dist=$src/dist
+dist=${JOS_DIST:-$src/dist}
 force=
-[ "${1:-}" = --force ] && force=1
+parts=
+for a in "$@"; do
+    case $a in
+    --force) force=1 ;;
+    lss | aur) parts="$parts $a" ;;
+    *) echo "make-dist: unknown argument $a" >&2; exit 2 ;;
+    esac
+done
+[ -n "$parts" ] || parts="lss aur"
 mkdir -p "$dist"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# srcinfo_field FILE KEY: the first value of KEY in a .SRCINFO
+srcinfo_field() { sed -n "s/^[[:space:]]*$2 = //p" "$1" | head -n 1; }
+
+# aur_build NAME MEM: make dist/NAME-VERSION-ARCH.pkg.tar.zst from the AUR
+# package NAME unless the AUR has no newer version than the one in dist/.
+aur_build() {
+    name=$1
+    git clone -q "https://aur.archlinux.org/$name.git" "$tmp/$name"
+    si=$tmp/$name/.SRCINFO
+    ver=$(srcinfo_field "$si" pkgver)-$(srcinfo_field "$si" pkgrel)
+    epoch=$(srcinfo_field "$si" epoch)
+    [ -z "$epoch" ] || ver=$epoch:$ver
+    have=$(ls "$dist/$name-$ver"-*.pkg.tar.zst 2>/dev/null | grep -v -- '-debug-' | head -n 1 || true)
+    if [ -n "$have" ] && [ -z "$force" ]; then
+        echo "already built: ${have##*/} (--force to build again)"
+        return 0
+    fi
+    makedeps=$(sed -n 's/^[[:space:]]*makedepends = \([^<>=]*\).*/\1/p' "$si")
+    # shellcheck disable=SC2086
+    missing=$(pacman -T $makedeps || true) # build-only packages that are not installed yet
+    run=
+    command -v systemd-run >/dev/null && run="systemd-run --user --scope -q -p MemoryMax=$2 -p CPUQuota=300%"
+    flags=-f
+    [ -z "$missing" ] || flags=-sf
+    # shellcheck disable=SC2086
+    (cd "$tmp/$name" && $run nice -n 10 makepkg $flags --noconfirm)
+    # the package itself, not the -debug one makepkg also builds
+    built=$(ls "$tmp/$name/$name"-[0-9]*.pkg.tar.zst 2>/dev/null | grep -v -- '-debug-' || true)
+    [ -n "$built" ] || { echo "make-dist: makepkg made no $name package" >&2; exit 1; }
+    rm -f "$dist/$name"-[0-9]*.pkg.tar.zst
+    # shellcheck disable=SC2086
+    cp $built "$dist/"
+    # remove what makepkg -s installed only for the build
+    # shellcheck disable=SC2086
+    [ -z "$missing" ] || sudo pacman -Rns --noconfirm $missing
+    rm -rf "${tmp:?}/$name"
+}
 
 # ---- jos ---------------------------------------------------------------------
 echo "==> jos"
@@ -24,33 +78,32 @@ echo "==> jos"
 jos_version=$(git -C "$src" describe --always --dirty 2>/dev/null || echo unknown)
 
 # ---- limine-snapper-sync ------------------------------------------------------
-echo "==> limine-snapper-sync"
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-git clone -q https://aur.archlinux.org/limine-snapper-sync.git "$tmp/lss"
-ver=$(sed -n 's/^[[:space:]]*pkgver = //p' "$tmp/lss/.SRCINFO")-$(sed -n 's/^[[:space:]]*pkgrel = //p' "$tmp/lss/.SRCINFO")
-pkg=$(ls "$dist"/limine-snapper-sync-"$ver"-x86_64.pkg.tar.zst 2>/dev/null || true)
-if [ -n "$pkg" ] && [ -z "$force" ]; then
-    echo "already built: ${pkg##*/} (--force to build again)"
-else
-    makedeps=$(sed -n 's/^[[:space:]]*makedepends = \([^<>=]*\).*/\1/p' "$tmp/lss/.SRCINFO")
-    missing=$(pacman -T $makedeps || true) # build-only packages that are not installed yet
-    run=
-    command -v systemd-run >/dev/null && run="systemd-run --user --scope -p MemoryMax=${JOS_BUILD_MEM:-10G} -p CPUQuota=300%"
-    (cd "$tmp/lss" && $run nice -n 10 makepkg -sf --noconfirm)
-    rm -f "$dist"/limine-snapper-sync-*.pkg.tar.zst
-    cp "$tmp"/lss/limine-snapper-sync-"$ver"-x86_64.pkg.tar.zst "$dist/"
-    # remove what makepkg -s installed only for the build
-    [ -z "$missing" ] || sudo pacman -Rns --noconfirm $missing
-    pkg=$(ls "$dist"/limine-snapper-sync-"$ver"-x86_64.pkg.tar.zst)
-fi
+case " $parts " in *" lss "*)
+    echo "==> limine-snapper-sync"
+    aur_build limine-snapper-sync "${JOS_BUILD_MEM:-10G}"
+esac
+
+# ---- the AUR packages of config/packages-aur ------------------------------------
+case " $parts " in *" aur "*)
+    for name in $(sed 's/#.*//' "$src/config/packages-aur"); do
+        echo "==> $name"
+        aur_build "$name" "${JOS_AUR_MEM:-4G}"
+    done
+esac
 
 # ---- manifest ----------------------------------------------------------------
-(
-    cd "$dist"
-    printf '%s  %s  %s  %s\n' "$(sha256sum jos | cut -d' ' -f1)" jos jos "$jos_version"
-    p=${pkg##*/}
-    printf '%s  %s  %s  %s\n' "$(sha256sum "$p" | cut -d' ' -f1)" "$p" limine-snapper-sync "$ver"
-) > "$dist/MANIFEST"
+{
+    printf '%s  %s  %s  %s\n' "$(cd "$dist" && sha256sum jos | cut -d' ' -f1)" jos jos "$jos_version"
+    for name in limine-snapper-sync $(sed 's/#.*//' "$src/config/packages-aur"); do
+        f=$(ls "$dist/$name"-[0-9]*.pkg.tar.zst 2>/dev/null | grep -v -- '-debug-' | head -n 1 || true)
+        [ -n "$f" ] || { echo "make-dist: no package for $name in dist/ (run make-dist without arguments)" >&2; continue; }
+        p=${f##*/}
+        ver=${p#"$name"-}
+        ver=${ver%.pkg.tar.zst}
+        ver=${ver%-*}   # drop the architecture
+        printf '%s  %s  %s  %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$p" "$name" "$ver"
+    done
+} > "$tmp/MANIFEST"
+mv "$tmp/MANIFEST" "$dist/MANIFEST"
 echo "==> dist/ is ready:"
 cat "$dist/MANIFEST"

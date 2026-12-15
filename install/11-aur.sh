@@ -1,8 +1,12 @@
 #!/bin/sh
 # Install the just-os AUR packages (installed ones are skipped), or the AUR
-# packages given as arguments. Each is built with makepkg as the desktop user,
-# then installed by pacman as root; no AUR helper needed. Build-only
-# dependencies that were not installed before are removed afterwards.
+# packages given as arguments. A ready-made package in dist/ (install/make-dist)
+# is installed with pacman -U, its dependencies coming from the repos.
+# Otherwise each is built with makepkg as the desktop user, then installed by
+# pacman as root; no AUR helper needed. Build-only dependencies that were not
+# installed before are removed afterwards. With JOS_OFFLINE=1 (the offline
+# install, no network) a package that is not in dist/ is skipped with a line
+# saying how to get it later; the install goes on.
 set -eu
 . "$(dirname "$0")/lib.sh"
 list=${JOS_SHARE:-/usr/share/just-os}/packages-aur
@@ -13,6 +17,15 @@ for pkg in $pkgs; do
     # foo-bin counts as installed when foo is (e.g. yay built from source)
     pacman -Qq "$pkg" >/dev/null 2>&1 && continue
     pacman -Qq "${pkg%-bin}" >/dev/null 2>&1 && continue
+    if file=$(dist_file "$pkg"); then
+        pacman -U --noconfirm "$file"
+        continue
+    fi
+    if [ -n "${JOS_OFFLINE:-}" ]; then
+        echo "11-aur: $pkg is not on the offline stick, so it is not installed."
+        echo "  Later, online: sudo sh ~/.local/share/just-os/install/11-aur.sh $pkg"
+        continue
+    fi
     pacman -S --needed --noconfirm git base-devel
     dir=$(mktemp -d)
     chown "$user" "$dir"
