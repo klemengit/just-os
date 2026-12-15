@@ -1,0 +1,51 @@
+#!/bin/sh
+# jos-battery: warn when the battery runs low: a notification at 20 %, and a
+# critical one (stays on screen) at 10 %. Started by Hyprland. It only warns:
+# it never suspends or hibernates. Exits at once on a machine without battery.
+# The warning comes again only after the battery was charged above the level
+# or the charger was plugged in.
+# With several batteries the level is their average. JOS_POWER_SUPPLY (default
+# /sys/class/power_supply) and JOS_BATTERY_INTERVAL (default 60 s) are for tests.
+dir=${JOS_POWER_SUPPLY:-/sys/class/power_supply}
+interval=${JOS_BATTERY_INTERVAL:-60}
+
+# One copy only (a second Hyprland start or a hand start must not double the warnings).
+if command -v flock >/dev/null; then
+    exec 9> "${XDG_RUNTIME_DIR:-/tmp}/jos-battery.lock"
+    flock -n 9 || exit 0
+fi
+
+set -- "$dir"/BAT*/capacity
+[ -r "$1" ] || exit 0
+
+warn20= warn10=
+while :; do
+    sum=0 n=0 discharging= charging=
+    for c in "$dir"/BAT*/capacity; do
+        [ -r "$c" ] || continue
+        v=$(cat "$c" 2>/dev/null)
+        case $v in '' | *[!0-9]*) continue ;; esac
+        sum=$((sum + v)) n=$((n + 1))
+        case $(cat "${c%capacity}status" 2>/dev/null) in
+        Discharging) discharging=1 ;;
+        Charging) charging=1 ;;
+        esac
+    done
+    if [ $n -gt 0 ] && [ -n "$discharging" ] && [ -z "$charging" ]; then
+        cap=$((sum / n))
+        if [ "$cap" -le 10 ] && [ -z "$warn10" ]; then
+            warn10=1 warn20=1
+            notify-send -u critical -t 0 -h string:x-canonical-private-synchronous:jos-battery \
+                "Battery at $cap %" "Plug in the charger."
+        elif [ "$cap" -le 20 ] && [ -z "$warn20" ]; then
+            warn20=1
+            notify-send -u normal -h string:x-canonical-private-synchronous:jos-battery \
+                "Battery at $cap %" "Plug in the charger soon."
+        fi
+        [ "$cap" -gt 10 ] && warn10=
+        [ "$cap" -gt 20 ] && warn20=
+    else
+        warn10= warn20=
+    fi
+    sleep "$interval"
+done

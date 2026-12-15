@@ -160,6 +160,7 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
 | Links | `BROWSER=jos-open` opens links detached from the terminal. |
 | Default browser | Brave Origin (`/etc/xdg/mimeapps.list`). Change: `xdg-settings set default-web-browser NAME.desktop` (writes `~/.config/mimeapps.list`, which wins). |
 | NVIDIA card | `install/35-nvidia.sh` installs `nvidia-open` (and `-lts`) at install when a card from 2018 or newer is present. Installed system: `jos update`, then `sudo sh ~/.local/share/just-os/install/35-nvidia.sh`, reboot. |
+| Low battery | `jos-battery` (started by Hyprland) notifies at 20 % and, critical, at 10 % while discharging. It only warns, never suspends. |
 | Night light | `jos-nightlight` (hyprsunset, 4000 K). Another warm temperature: a line `temperature=5000` (1000 to 5999) in `~/.config/just-os/nightlight`. |
 | SSH agent | Arch's `ssh-agent.socket` runs for every user (`SSH_AUTH_SOCK` is set at login unless already set); keys are added on first use (`AddKeysToAgent yes` in `/etc/ssh/ssh_config.d/50-just-os.conf`; `~/.ssh/config` wins). |
 | Install logs | `/var/log/jos-install.log` (the installer's full output). Others: `journalctl -b`, `journalctl --user -b`. |

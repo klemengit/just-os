@@ -115,6 +115,9 @@ last, and no update ever writes to it. Your top-level files (`~/.bashrc`,
 
 Rare actions have no key; find them in the launcher (for example "Record audio": microphone and system sound as two tracks in one `.mka` file in `~/Videos`).
 
+A few things run by themselves: a notification warns at 20 % and 10 % battery
+(`jos-battery`, it only warns and never suspends).
+
 Claude Code knows just-os: a `just-os` skill is installed for it (a link to `/usr/share/just-os/claude/skills/just-os`, refreshed by updates).
 
 The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
