@@ -1,26 +1,70 @@
 #!/bin/sh
-# jos-mirror: toggle mirroring. Mirror on: the laptop screen is shown on every
-# external monitor. Mirror off: the saved layout (monitors.lua, written by
-# jos display) comes back through a config reload.
-mons=$(hyprctl monitors all -j) || exit 1
+# jos-mirror: toggle mirroring. Mirror on: the workspaces of the external monitors
+# move to the laptop screen, each external monitor gets its own workspace
+# (mirror-<name>) and wl-mirror shows a live copy of the laptop screen fullscreen
+# there, so the monitors keep their own mode and never go black, and switching
+# workspaces cannot hide the mirror. What was where is saved in
+# $XDG_RUNTIME_DIR/jos-mirror. Mirror off: wl-mirror is closed and the workspaces
+# and the focus go back as saved. While that file exists, monitors.lua keeps the
+# default-workspace pins of jos display off.
 say() { command -v notify-send >/dev/null && notify-send -t 3000 "$1"; echo "$1"; }
+pattern='wl-mirror .*--title jos-mirror'
+state="${XDG_RUNTIME_DIR:-/tmp}/jos-mirror"
+resync='if jos_sync_pins then jos_sync_pins(false) end'
 
+if pgrep -f "$pattern" >/dev/null || [ -f "$state" ]; then
+    pkill -f "$pattern"
+    if [ -f "$state" ]; then
+        lua=$(jq -r --argjson w "$(hyprctl workspaces -j)" --argjson m "$(hyprctl monitors -j)" '
+            . as $s | ($w | map(.id)) as $ids | ($m | map(.name)) as $names
+            | def here($i): ($ids | index($i)) != null;
+              def go($i): "hl.dispatch(hl.dsp.focus({workspace=\"\($i)\"}))";
+              ([$s.ws[] | select(here(.id) and (.mon as $x | $names | index($x) != null))
+                  | "hl.dispatch(hl.dsp.workspace.move({workspace=\"\(.id)\",monitor=\"\(.mon)\"}))"]
+               + [$s.active | to_entries[]
+                  | select(.key != $s.focused and (.key as $k | $names | index($k) != null) and here(.value))
+                  | go(.value)]
+               + [($s.active[$s.focused // ""]) as $v | select($v != null and here($v)) | go($v)])
+            | join(" ")' "$state")
+        rm -f "$state"
+        hyprctl eval "$lua $resync" >/dev/null
+    fi
+    say "Mirror off"
+    exit 0
+fi
+
+mons=$(hyprctl monitors all -j) || exit 1
 internal=$(printf '%s' "$mons" | jq -r '[.[] | select(.name | test("^(eDP|LVDS|DSI)"))][0].name // empty')
 ext=$(printf '%s' "$mons" | jq -r '.[] | select((.name | test("^(eDP|LVDS|DSI)") | not) and (.disabled | not)) | .name')
 
 if [ -z "$ext" ]; then say "No external monitor"; exit 1; fi
 
-if printf '%s' "$mons" | jq -e 'any(.[]; .mirrorOf != "none" and (.disabled | not))' >/dev/null; then
-    hyprctl reload >/dev/null
-    say "Mirror off"
-    exit 0
-fi
-
 # Mirroring needs the laptop screen to be on.
 if [ "$(printf '%s' "$mons" | jq -r --arg n "$internal" '.[] | select(.name == $n) | .disabled')" = true ]; then
     say "Laptop screen is off, turn it on first"; exit 1
 fi
+
+# Save which workspaces are on the externals, what is active where, what has focus.
+jq -n --arg int "$internal" --argjson m "$mons" --argjson w "$(hyprctl workspaces -j)" '
+    {focused: ([$m[] | select(.focused).name][0]),
+     active: ($m | map({(.name): .activeWorkspace.id}) | add),
+     ws: [$w[] | select(.id > 0 and .monitor != $int) | {id, mon: .monitor}]}' >"$state" || exit 1
+
+# One mirror workspace per external monitor (a window rule puts the mirror there
+# without taking focus), then the old workspaces go to the laptop and the focus
+# comes back to the workspace the user was on.
+lua=$(jq -r --arg int "$internal" --argjson ext "$(printf '%s\n' $ext | jq -R . | jq -s .)" '
+    . as $s
+    | ([$ext[] | . as $e
+        | "if not jos_mirror_rules[\"\($e)\"] then jos_mirror_rules[\"\($e)\"] = { hl.workspace_rule({workspace=\"name:mirror-\($e)\",monitor=\"\($e)\"}), hl.window_rule({name=\"jos-mirror-\($e)\",match={title=\"^jos-mirror-\($e)$\"},workspace=\"name:mirror-\($e)\",no_initial_focus=true}) } end "
+        + "hl.dispatch(hl.dsp.focus({workspace=\"name:mirror-\($e)\"}))"]
+       + [$s.ws[] | "hl.dispatch(hl.dsp.workspace.move({workspace=\"\(.id)\",monitor=\"\($int)\"}))"]
+       + ["hl.dispatch(hl.dsp.focus({workspace=\"\($s.active[$int])\"}))"]
+       + [($s.active[$s.focused // ""]) as $v | select($v != null and $s.focused != $int) | "hl.dispatch(hl.dsp.focus({workspace=\"\($v)\"}))"])
+    | join(" ")' "$state")
+hyprctl eval "jos_mirror_rules = jos_mirror_rules or {} $lua $resync" >/dev/null
+
 for m in $ext; do
-    hyprctl eval "hl.monitor({ output = '$m', mode = 'preferred', position = 'auto', scale = 1, mirror = '$internal' })" >/dev/null
+    setsid wl-mirror --fullscreen-output "$m" --title "jos-mirror-$m" "$internal" </dev/null >/dev/null 2>&1 &
 done
 say "Mirror on: $internal on $(echo $ext)"

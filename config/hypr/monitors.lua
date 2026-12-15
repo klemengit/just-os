@@ -101,7 +101,12 @@ if ok and type(sets) == "table" then
     table.insert(groups, g)
   end
 
+  -- While jos-mirror runs (its state file exists) the pins stay off, so the
+  -- workspaces it moved are not pulled back and none is created on a mirror.
+  local mirror_state = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/jos-mirror"
   local function sync(move)
+    local mf = io.open(mirror_state)
+    if mf then mf:close() end
     local connected, count = {}, 0
     for _, m in ipairs(hl.get_monitors()) do
       connected[m.description] = true
@@ -113,7 +118,7 @@ if ok and type(sets) == "table" then
         n = n + 1
         match = match and connected[desc] == true
       end
-      match = match and n == count
+      match = match and n == count and not mf
       for _, r in ipairs(g.rules) do
         r.rule:set_enabled(match)
         if match and move then
@@ -124,6 +129,7 @@ if ok and type(sets) == "table" then
   end
 
   sync(false)
+  jos_sync_pins = sync -- jos-mirror calls it on mirror off to turn the pins on again
   -- Hotplug doesn't re-run this file; re-check once the new set has settled.
   local function later() hl.timer(function() sync(true) end, { timeout = 500, type = "oneshot" }) end
   hl.on("monitor.added", later)
