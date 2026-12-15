@@ -73,6 +73,15 @@ put this repo with `dist/` on it (`git clone`, or copy it from a second USB
 stick) and run `just-os/dist/jos install`. Without `dist/`, run
 `bash just-os/install/jos-install` (plain questions).
 
+**Offline (for example eduroam only).** `sh install/make-dist` and then
+`sudo sh install/make-iso --offline` make `out/just-os-offline-*.iso` (about
+3.7 GB). It holds every package, so the install needs no network: the network
+screen is optional and goes on without one. Join eduroam afterwards with
+`jos wifi`, and run `jos update` once, because the packages are the versions of
+the day the ISO was made. jos-home is applied at the first login, once online.
+The ISO contains the claude-code and Brave binaries: keep it for yourself and
+do not publish it.
+
 **First login and GitHub.** just-os and your jos-home can be private GitHub
 repos, and the installer runs before you are logged in to GitHub. If its clone
 of just-os or its `jos sync` failed for that reason, it leaves a note, and the

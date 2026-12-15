@@ -75,14 +75,20 @@ Your own setup (jos-home) can come later, as yourself, at any time:
 then plain `jos sync` to update. A private repo needs your SSH key on the
 machine first (git@github.com:you/jos-home.git).
 
-Ready-made files: jos and the limine-snapper-sync package (snapshots in the
-boot menu) are not built on the new machine. On a dev machine run
+Ready-made files: jos, the limine-snapper-sync package (snapshots in the
+boot menu) and the packages of config/packages-aur are not built on the new
+machine. On a dev machine run
 
     sh install/make-dist
 
 before make-iso, or before copying the repo to the stick. It writes dist/ (git-ignored): the jos
 binary, the AUR package limine-snapper-sync (build: gradle, a GraalVM download,
-about 3 min and 9 GB RAM, capped at 10G) and dist/MANIFEST with checksums.
+about 3 min and 9 GB RAM, capped at 10G), the packages of config/packages-aur
+(makepkg; claude-code and Brave are binary repackages, about 370 MB; each is
+rebuilt only for a new version; JOS_AUR_MEM caps them, 4G) and dist/MANIFEST
+with checksums. `sh install/make-dist aur` builds only the AUR packages, `lss`
+only limine-snapper-sync, `--force` rebuilds; JOS_DIST puts dist/ elsewhere.
+11-aur.sh installs the ready-made package when dist/ has it, else builds it.
 jos-install uses what it finds there (checksum checked). Without dist/ it builds
 jos with Go, and step 26-snapshot-menu.sh skips the snapshot menu with one line
 saying how to add it later.
@@ -92,3 +98,43 @@ Updates: the new jos is a new make-dist and a copy of dist/jos to
 IgnorePkg (set by step 26), so jos update (yay -Sua) never rebuilds it. To
 update it: sh install/make-dist (rebuilds only when the AUR has a newer
 version), copy dist/ to the machine, sudo pacman -U dist/limine-snapper-sync-*.pkg.tar.zst
+
+Offline ISO: for a place without a usable network (eduroam, which the wizard
+cannot join). After make-dist (all of it, so the AUR packages are in dist/):
+
+    sudo sh install/make-iso --offline
+
+It first runs install/make-offline as your user: it resolves the full
+dependency closure of every machine just-os supports (both microcodes, every
+video driver, nvidia-open and nvidia-open-lts, the LTS kernel, config/packages,
+the runtime dependencies of the AUR packages) from an empty database, downloads
+it unchanged with the signatures and the matching core.db and extra.db, and
+checks every file (sha256 and signature against the database). The result is
+out/offline (about 660 packages, 2.0 GB; reused and repaired on the next run,
+JOS_OFFLINE_CACHE seeds it from /var/cache/pacman/pkg). make-iso puts it on the
+ISO at /opt/jos-offline/repo, a plain pacman mirror, with the just-os checkout
+as a git bundle (origin points at GitHub, so jos self-update works) and writes
+out/just-os-offline-YYYY.MM.DD-x86_64.iso (about 3.7 GB; work folder about
+7 GB). The boot entry has copytoram=n: the packages are read from the stick, not
+copied into RAM (a copy would take the RAM the install needs).
+
+jos-install, when it finds /opt/jos-offline, installs from that folder (pacstrap
+and every chroot step; jos-prefetch does nothing). The new system gets the
+normal mirrors (05-mirrors.sh) and the databases of the stick, so a later
+jos update works. No network is needed at all. The wizard says so and continues
+by default; the network is only for jos-home, which is applied at the first
+login (jos-github-login, which asks for a network if there is none, runs
+jos update first when the databases are older than 2 days, then jos sync).
+Steps that cannot work offline (a package missing from dist/) print one line
+and the command to run later; they never stop the install. Join eduroam with
+jos wifi after the install.
+
+Clock: the signatures need a clock that is roughly right. When the clock is more
+than a week behind the day the ISO was made, jos-install sets it to that day.
+A clock far in the future is not corrected; set it with timedatectl.
+
+The ISO has the package versions of the day it was made: run jos update once
+online. It contains the claude-code and Brave binaries, so it is for your own
+use and must not be published. Tests without root: sh tests/offline/run (checks
+every package name the steps can ask for, and for each kind of machine that its
+closure is in out/offline).

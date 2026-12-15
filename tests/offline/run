@@ -1,0 +1,170 @@
+#!/bin/sh
+# Checks of the offline package set, without root and without network.
+#   sh tests/offline/run [FOLDER]      FOLDER: the made package folder (default out/offline)
+# 1. Static: every pacman call in the install steps is either one the package
+#    lists see (a literal name, a "# jos-offline-packages:" declaration, or one
+#    of the known callers below), so no step can ask for a package that the
+#    offline set does not cover.
+# 2. With FOLDER (install/make-offline made it): for every kind of machine
+#    (Intel, AMD, NVIDIA, ...) the dependency closure of everything its install
+#    may ask for, resolved by pacman against the folder's own databases as on an
+#    empty system, has all its packages, with signatures, in FOLDER.
+#    Skipped (not failed) when there is no folder.
+set -u
+src=$(cd "$(dirname "$0")/../.." && pwd)
+folder=${1:-${JOS_OFFLINE_OUT:-$src/out/offline}}
+fail=0
+ok() { printf 'ok    %s\n' "$*"; }
+bad() { printf 'FAIL  %s\n' "$*"; fail=1; }
+. "$src/install/lib.sh"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+offline_packages "$src" > "$tmp/set"
+
+# ---- 1. static ----------------------------------------------------------------
+# Every line that installs with pacman (-S or -U) in the steps and in jos-install.
+grep -n -E 'pacman +(-[A-Za-z-]+ +)*-[SU]|pacman +-[SU]' "$src"/install/[0-9]*.sh "$src/install/jos-install" "$src/install/new-packages.sh" |
+    grep -v -E '^[^:]*:[0-9]+:[[:space:]]*#' | grep -v -E -- 'pacman -S[py]? |pacman -Sp ' > "$tmp/calls" || true
+# (-Sp, -Sy... are queries; the lines below are installs)
+grep -n -E 'pacman +(-[A-Za-z-]+ +)*-(S|U)( |$)' "$src"/install/[0-9]*.sh "$src/install/jos-install" "$src/install/new-packages.sh" |
+    grep -v -E ':[0-9]+:[[:space:]]*#' > "$tmp/calls"
+# Known callers whose package names are not literal, and why the set covers them.
+known() { # FILE:TEXT  -> reason, or fail
+    case $1 in
+    */00-files.sh:*'$new'*) echo "video drivers of this machine (gpu_packages): every variant is in the set" ;;
+    */10-packages.sh:*) echo "config/packages, read from the list" ;;
+    */11-aur.sh:*'-U --noconfirm "$file"'*) echo "a ready-made dist/ package; its dependencies are in the set" ;;
+    */11-aur.sh:*'$need'*) echo "dependencies of an AUR package built on the machine: online only" ;;
+    */11-aur.sh:*'-U --noconfirm $(ls'*) echo "a package built on the machine: online only" ;;
+    */26-snapshot-menu.sh:*'-U --noconfirm "$pkg"'*) echo "the ready-made limine-snapper-sync from dist/" ;;
+    */35-nvidia.sh:*'$pkgs'*) echo "nvidia-open and nvidia-open-lts, declared in the step" ;;
+    */new-packages.sh:*'$new'*) echo "packages added to the lists since the last update: online only" ;;
+    */jos-install:*'--asdeps go'*) echo "go to build jos when dist/ has none: online only" ;;
+    *) return 1 ;;
+    esac
+}
+literal=$(step_packages "$src" | sort -u | wc -l)
+n=0
+while IFS= read -r line; do
+    n=$((n + 1))
+    file=${line%%:*}
+    text=${line#*:}; text=${text#*:}
+    # literal names are found by step_packages
+    if printf '%s\n' "$text" | sed -n 's/^[[:space:]]*pacman -S --needed --noconfirm \(--asdeps \)\{0,1\}\([^$|;&]*\)$/\2/p' | grep -q .; then
+        continue
+    fi
+    if known "$file:$text" >/dev/null; then continue; fi
+    bad "an install call the package set does not know: ${line#"$src"/}"
+done < "$tmp/calls"
+[ "$fail" = 0 ] && ok "all $n pacman install calls in the steps are covered ($literal literal names)"
+
+# the declared and the literal names are in the set
+for p in $(step_packages "$src") $(step_declared_packages "$src"); do
+    grep -qx -- "$p" "$tmp/set" || bad "step package $p is not in offline_packages"
+done
+for p in intel-ucode amd-ucode intel-media-driver vulkan-intel vulkan-radeon nvidia-open nvidia-open-lts linux-lts plymouth; do
+    grep -qx -- "$p" "$tmp/set" || bad "$p is not in offline_packages"
+done
+for p in $(base_packages) $(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$src/config/packages" | sed 's/#.*//'); do
+    grep -qx -- "$p" "$tmp/set" || bad "$p (base or config/packages) is not in offline_packages"
+done
+# the machine-specific lists are inside the set, for every kind of machine
+pci=$tmp/pci
+mkdir -p "$pci"/intel "$pci"/amd "$pci"/nv
+printf '0x030000\n' > "$pci/intel/class"; printf '0x8086\n' > "$pci/intel/vendor"
+printf '0x030000\n' > "$pci/amd/class";   printf '0x1002\n' > "$pci/amd/vendor"
+printf '0x030200\n' > "$pci/nv/class";    printf '0x10de\n' > "$pci/nv/vendor"
+for d in intel amd nv; do
+    mkdir -p "$pci-$d"; cp -r "$pci/$d" "$pci-$d/"
+    for p in $(JOS_PCI=$pci-$d gpu_packages); do
+        grep -qx -- "$p" "$tmp/set" || bad "$p (gpu_packages on a $d machine) is not in offline_packages"
+    done
+done
+[ "$fail" = 0 ] && ok "every package name the steps, base, config/packages and gpu_packages can ask for is in the set"
+
+# ---- 2. the folder ------------------------------------------------------------
+if [ ! -f "$folder/core.db" ]; then
+    printf 'skip  no package folder in %s (sh install/make-offline), closure checks not run\n' "$folder"
+    exit "$fail"
+fi
+command -v fakeroot >/dev/null || { echo "skip  fakeroot is not installed"; exit "$fail"; }
+mkdir -p "$tmp/db" "$tmp/gpg" "$tmp/cache"
+cat > "$tmp/pacman.conf" <<CONF
+[options]
+DBPath = $tmp/db
+CacheDir = $tmp/cache
+GPGDir = $tmp/gpg
+Architecture = x86_64
+SigLevel = Required DatabaseOptional
+[core]
+Server = file://$folder
+[extra]
+Server = file://$folder
+CONF
+pac() { fakeroot pacman --config "$tmp/pacman.conf" "$@"; }
+if ! pac -Sy >"$tmp/sy.log" 2>&1; then bad "pacman -Sy against $folder"; cat "$tmp/sy.log"; exit 1; fi
+ok "pacman -Sy from the folder as a file:// mirror (both repos, one folder)"
+
+# the file name of every package of the databases
+for r in core extra; do bsdtar -xOf "$tmp/db/sync/$r.db" --include '*/desc'; done |
+    awk '/^%FILENAME%$/ {getline; print}' | sort > "$tmp/dbfiles"
+(cd "$folder" && ls | grep -v -e '\.sig$' -e '\.db$' | sort) > "$tmp/folderfiles"
+extra_files=$(comm -13 "$tmp/dbfiles" "$tmp/folderfiles" | head -n 3)
+[ -z "$extra_files" ] || bad "files in the folder that no database names: $extra_files"
+
+# the runtime dependencies of the ready-made packages (dist/)
+dist=${JOS_DIST:-$src/dist}
+[ -n "${JOS_DIST:-}" ] || grep -q claude-code "$dist/MANIFEST" 2>/dev/null || { [ -f "$src/work/dist/MANIFEST" ] && dist=$src/work/dist; }
+: > "$tmp/distdeps"
+if [ -f "$dist/MANIFEST" ]; then
+    awk '$3 != "jos" {print $2}' "$dist/MANIFEST" | while read -r f; do
+        bsdtar -xOf "$dist/$f" .PKGINFO | sed -n 's/^depend = \([^<>=]*\).*/\1/p'
+    done > "$tmp/distdeps"
+fi
+
+check_machine() { # NAME CPU-UCODE GPU-PACKAGES...
+    name=$1 ucode=$2; shift 2
+    {
+        base_packages
+        echo "$ucode"
+        for g in "$@"; do echo "$g"; done
+        grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$src/config/packages" | sed 's/#.*//' | tr -s ' \t' '\n'
+        step_packages "$src"
+        step_declared_packages "$src"
+        cat "$tmp/distdeps"
+    } | grep -v '^$' | sort -u > "$tmp/m-$name"
+    # shellcheck disable=SC2046
+    if ! pac -Sp --noconfirm --print-format '%n %v' $(cat "$tmp/m-$name") > "$tmp/c-$name" 2>"$tmp/e-$name"; then
+        bad "$name: pacman cannot resolve the names ($(head -n 1 "$tmp/e-$name"))"
+        return
+    fi
+    missing=0
+    while read -r pn pv; do
+        # the file the database names for this package version
+        f=$(ls "$folder" | grep -F -x -e "$pn-$pv-x86_64.pkg.tar.zst" -e "$pn-$pv-any.pkg.tar.zst" | head -n 1)
+        if [ -z "$f" ] || [ ! -s "$folder/$f.sig" ]; then
+            bad "$name: $pn $pv is not in the folder with its signature"
+            missing=1
+        fi
+    done < "$tmp/c-$name"
+    [ "$missing" = 0 ] && ok "$name machine: $(wc -l < "$tmp/c-$name") packages (the whole closure) are in the folder"
+}
+check_machine intel intel-ucode intel-media-driver vulkan-intel
+check_machine amd amd-ucode vulkan-radeon
+check_machine "intel+nvidia" intel-ucode intel-media-driver vulkan-intel
+check_machine "amd+nvidia" amd-ucode vulkan-radeon
+check_machine "intel+amd" intel-ucode intel-media-driver vulkan-intel vulkan-radeon
+
+# the folder holds nothing else: the closure of everything is the folder's content
+total=$(ls "$folder" | grep -c -v -e '\.sig$' -e '\.db$')
+{ cat "$tmp/m-intel" "$tmp/m-amd"; } | sort -u > "$tmp/m-all"
+# shellcheck disable=SC2046
+pac -Sp --noconfirm --print-format '%n' $(cat "$tmp/m-all") | sort -u > "$tmp/c-all"
+ls "$folder" | grep -v -e '\.sig$' -e '\.db$' | sed 's/-[^-]*-[^-]*-[^-]*$//' | sort -u > "$tmp/f-names"
+if [ "$(wc -l < "$tmp/c-all")" = "$total" ]; then
+    ok "the folder holds exactly the closure: $total packages"
+else
+    bad "the folder has $total packages, the closure has $(wc -l < "$tmp/c-all"); only in the folder: $(comm -13 "$tmp/c-all" "$tmp/f-names" | tr '\n' ' ')"
+fi
+exit "$fail"
