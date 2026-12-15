@@ -415,7 +415,7 @@ fi
 # no mem_sleep_default: the firmware says which sleep works (forced deep sleep hung a ZBook)
 cmdline="rd.luks.name=$uuid=root root=/dev/mapper/root rootflags=subvol=@ rw quiet"
 cat > /mnt/boot/limine.conf <<EOF
-timeout: 3
+timeout: 1
 
 /Arch Linux
     protocol: linux

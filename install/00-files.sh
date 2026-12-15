@@ -80,6 +80,21 @@ HandlePowerKey=ignore
 HandlePowerKeyLongPress=poweroff
 CONF
 
+# Autologin on tty1 starts at once. getty's default (Type=idle) waits until
+# every boot job is done, here up to 5 s for network-online.
+put /etc/systemd/system/getty@tty1.service.d/50-just-os-noidle.conf <<'CONF'
+# just-os: log in without waiting for the last boot jobs
+[Service]
+Type=simple
+CONF
+
+# Boot menu: 1 s instead of 3 s (a key press still stops it). Only the
+# installer's old value is changed, never one the user set.
+if [ -f /boot/limine.conf ] && grep -q '^timeout: 3$' /boot/limine.conf; then
+    sed -i 's/^timeout: 3$/timeout: 1/' /boot/limine.conf
+    echo "wrote /boot/limine.conf (timeout 1 s)"
+fi
+
 # A program that does not stop gets 10 s at shutdown, not 90 s.
 for f in system user; do
     put /etc/systemd/$f.conf.d/50-just-os-timeout.conf <<'CONF'
