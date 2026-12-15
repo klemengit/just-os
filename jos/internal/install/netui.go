@@ -77,12 +77,19 @@ func (m *Model) netDone() tea.Cmd {
 func (m *Model) netUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case onlineMsg:
+		if m.step != stNet { // an offline install went on without waiting for the answer
+			return m, nil
+		}
 		if msg.err == nil {
 			return m, tea.Batch(m.netDone(), m.startPrefetch())
 		}
 		if m.np == npVerify {
 			m.np = npList
-			m.netErr = fmt.Sprintf("Connected to %s, but no Arch mirror answers. r checks again, s goes on anyway.", m.netFor)
+			if m.offline {
+				m.netErr = fmt.Sprintf("Connected to %s, but the internet does not answer. r checks again; you can also continue without it.", m.netFor)
+			} else {
+				m.netErr = fmt.Sprintf("Connected to %s, but no Arch mirror answers. r checks again, s goes on anyway.", m.netFor)
+			}
 			return m, nil
 		}
 		m.np = npList
@@ -94,13 +101,13 @@ func (m *Model) netUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		keep := ""
-		if m.nCur < len(m.wifi.Networks) {
-			keep = m.wifi.Networks[m.nCur].SSID
+		if n, ok := m.curNet(); ok {
+			keep = n.SSID
 		}
 		m.wifi, m.nCur = msg.st, 0
 		for i, n := range m.wifi.Networks {
-			if n.SSID == keep {
-				m.nCur = i
+			if keep != "" && n.SSID == keep {
+				m.nCur = i + m.skipRows()
 			}
 		}
 	case wconnMsg:
@@ -121,6 +128,32 @@ func (m *Model) netUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// skipRows is 1 on an offline ISO: the first row of the list is "Continue
+// without a network" (row 0, the default); the networks follow.
+func (m *Model) skipRows() int {
+	if m.offline {
+		return 1
+	}
+	return 0
+}
+
+// curNet is the network under the cursor; false on the skip row.
+func (m *Model) curNet() (WifiNet, bool) {
+	i := m.nCur - m.skipRows()
+	if i < 0 || i >= len(m.wifi.Networks) {
+		return WifiNet{}, false
+	}
+	return m.wifi.Networks[i], true
+}
+
+// netSkip goes on to the disk screen without a network (offline ISO only).
+func (m *Model) netSkip() {
+	if m.np != npPass {
+		m.np = npList
+	}
+	m.gotoStep(stDisk, false)
 }
 
 func markConnected(nets []WifiNet, ssid string) []WifiNet {
@@ -146,9 +179,12 @@ func (m *Model) netKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if s == "q" {
 			return m, tea.Quit
 		}
+		if m.offline && (s == "s" || s == "enter") { // never wait for the network
+			m.netSkip()
+		}
 		return m, nil
 	case npPass:
-		n := m.wifi.Networks[m.nCur]
+		n, _ := m.curNet()
 		switch s {
 		case "esc":
 			m.np, m.netErr = npList, ""
@@ -177,7 +213,7 @@ func (m *Model) netKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "q":
 		return m, tea.Quit
 	case "j", "down", "ctrl+n":
-		if m.nCur < len(m.wifi.Networks)-1 {
+		if m.nCur < len(m.wifi.Networks)-1+m.skipRows() {
 			m.nCur++
 		}
 	case "k", "up", "ctrl+p":
@@ -191,15 +227,21 @@ func (m *Model) netKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "s":
 		m.gotoStep(stDisk, false)
 	case "enter":
-		if m.nCur >= len(m.wifi.Networks) || m.scanning {
+		if m.offline && m.nCur == 0 {
+			m.netSkip()
 			return m, nil
 		}
-		n := m.wifi.Networks[m.nCur]
+		n, ok := m.curNet()
+		if !ok || m.scanning {
+			return m, nil
+		}
 		m.netErr = ""
 		switch {
 		case n.Connected:
 			m.netFor = n.SSID
 			return m, m.netVerify()
+		case n.Sec == "8021x" && !n.Known && m.offline:
+			m.netErr = "802.1X (enterprise) networks such as eduroam cannot be joined here. Continue without a network; after the install, jos wifi joins it."
 		case n.Sec == "8021x" && !n.Known:
 			m.netErr = "802.1X (enterprise) networks cannot be joined here. Pick another one, or plug in a cable."
 		case n.Secured() && !n.Known:
@@ -258,14 +300,30 @@ func (m *Model) netRow(n WifiNet, sel bool, iw int) string {
 
 func (m *Model) viewNet(iw, room int) ([]string, string) {
 	out := []string{bold("Network"), muted("The install downloads its packages, so it needs the internet."), ""}
+	if m.offline {
+		out = []string{bold("Network (optional)")}
+		for _, l := range strings.Split(ansi.Wordwrap("Everything needed is on this stick, so you can install without a network. "+
+			"A network is only used for your jos-home, which is applied at your first login, once the new system is online. "+
+			"A Wi-Fi network joined here is kept for the new system.", iw-2, ""), "\n") {
+			out = append(out, muted(l))
+		}
+		out = append(out, "")
+	}
 	spin := style.Text(style.Spinner(m.spin), style.Blue, nil, false) + " "
 	switch m.np {
 	case npCheck:
 		out = append(out, spin+fg("Checking the connection ..."))
+		if m.offline {
+			out = append(out, "", muted("No need to wait: press Enter to continue without a network."))
+			return out, style.Help(style.Enter, "continue", "q", "quit")
+		}
 		return out, style.Help("q", "quit")
 	case npOnline:
 		out = append(out, green(style.Check+" Connected to the internet."))
 		return out, ""
+	}
+	if m.offline {
+		out = append(out, m.netSkipRow(m.nCur == 0), "")
 	}
 	head := fg("Wi-Fi")
 	if m.wifi.Device != "" {
@@ -277,6 +335,9 @@ func (m *Model) viewNet(iw, room int) ([]string, string) {
 	out = append(out, head)
 	errLines := m.netErrLines(iw)
 	switch {
+	case m.wifi.Device == "" && !m.scanning && m.offline:
+		out = append(out, "", yellow("No Wi-Fi device found."),
+			muted("Continue without a network, or plug in a cable and press r."))
 	case m.wifi.Device == "" && !m.scanning:
 		out = append(out, "", yellow("No Wi-Fi device found and not online."),
 			muted("Plug in a network cable, then press r."))
@@ -293,11 +354,12 @@ func (m *Model) viewNet(iw, room int) ([]string, string) {
 		var rows []string
 		selAt := 0
 		for i, n := range m.wifi.Networks {
-			if i == m.nCur {
+			sel := i+m.skipRows() == m.nCur
+			if sel {
 				selAt = len(rows)
 			}
-			rows = append(rows, m.netRow(n, i == m.nCur, iw))
-			if i == m.nCur && m.np == npPass {
+			rows = append(rows, m.netRow(n, sel, iw))
+			if sel && m.np == npPass {
 				rows = append(rows, m.netPassLine())
 			}
 		}
@@ -313,6 +375,9 @@ func (m *Model) viewNet(iw, room int) ([]string, string) {
 	}
 	out = append(out, errLines...)
 	help := style.Help("j/k", "move", style.Enter, "connect", "r", "rescan", "s", "skip", "q", "quit")
+	if m.offline {
+		help = style.Help("j/k", "move", style.Enter, "select", "r", "rescan", "s", "continue without", "q", "quit")
+	}
 	switch m.np {
 	case npPass:
 		help = style.Help("type", "password", "tab", "show", style.Enter, "connect", "esc", "cancel")
@@ -320,6 +385,11 @@ func (m *Model) viewNet(iw, room int) ([]string, string) {
 		help = style.Help("q", "quit")
 	}
 	return out, help
+}
+
+// netSkipRow is the first row of the list on an offline ISO, the default.
+func (m *Model) netSkipRow(sel bool) string {
+	return bar(sel) + style.Text("Continue without a network", style.Fg, nil, sel) + "  " + muted("everything is on the stick")
 }
 
 func (m *Model) netPassLine() string {

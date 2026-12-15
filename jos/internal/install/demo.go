@@ -26,6 +26,9 @@ type demoNet struct {
 	connected string
 }
 
+// Offline: JOS_DEMO_OFFLINE=1 plays the offline ISO.
+func (Demo) Offline() bool { return os.Getenv("JOS_DEMO_OFFLINE") != "" }
+
 func (d Demo) Online() error {
 	time.Sleep(600 * time.Millisecond)
 	d.net.mu.Lock()

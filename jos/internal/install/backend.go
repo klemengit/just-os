@@ -120,6 +120,10 @@ type Backend interface {
 	// WifiConnect blocks until connected; ErrWrongPass when the password is refused.
 	WifiConnect(n WifiNet, password string) error
 
+	// Offline is true on an offline ISO (make-iso --offline): every package
+	// is on the stick, so the network is optional.
+	Offline() bool
+
 	// Prefetch starts the package download (install/jos-prefetch) in the
 	// background; again while it runs or after it finished, it does nothing.
 	Prefetch()

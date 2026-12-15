@@ -65,6 +65,7 @@ type Model struct {
 	tried       bool
 
 	// network
+	offline  bool // the ISO carries its packages: a network is optional
 	np       int
 	wifi     WifiState
 	nCur     int
@@ -135,6 +136,7 @@ func (m *Model) Load() error {
 		return err
 	}
 	m.disks = d
+	m.offline = m.be.Offline()
 	zones := m.be.Zones()
 	m.zone = newPicker(zones, zones, DefaultZone)
 	var codes, shown []string
@@ -323,6 +325,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // after coming back to the network screen: it does nothing while it runs or
 // when it is done) and polls its state every second.
 func (m *Model) startPrefetch() tea.Cmd {
+	if m.offline {
+		return nil
+	}
 	m.be.Prefetch()
 	if m.pfPolling {
 		return nil
@@ -930,6 +935,9 @@ func (m *Model) statusLine() string {
 	case m.status != "":
 		return red(m.status)
 	}
+	if m.offline {
+		return muted("Offline install: the packages are on the stick")
+	}
 	return muted(m.pf.Line())
 }
 
@@ -1232,12 +1240,17 @@ func (m *Model) viewRegion(iw, room int) ([]string, string) {
 }
 
 func (m *Model) viewHome(iw int) ([]string, string) {
-	out := []string{bold("Your setup (optional)"),
-		muted("jos-home is the git repo with your own setup. Empty: add it later with jos sync URL."), "",
+	hint := []string{muted("jos-home is the git repo with your own setup. Empty: add it later with jos sync URL.")}
+	if m.offline {
+		hint = []string{muted("jos-home is the git repo with your own setup. It needs the network, so it is applied"),
+			muted("at your first login, once the new system is online. Empty: add it later with jos sync URL.")}
+	}
+	out := append([]string{bold("Your setup (optional)")}, hint...)
+	out = append(out, "",
 		m.fieldLine("jos-home URL", m.home, false, m.focus == 0), "",
 		muted("Git needs a name and email to save commits. Empty: set them later."),
 		m.fieldLine("Git name", m.gitName, false, m.focus == 1),
-		m.fieldLine("Git email", m.gitMail, false, m.focus == 2)}
+		m.fieldLine("Git email", m.gitMail, false, m.focus == 2))
 	if e := strings.TrimSpace(m.gitMail); e != "" && (m.tried || strings.Contains(e, "@")) && !ValidEmail(e) {
 		out = append(out, "  "+yellow(EmailRule))
 	}
@@ -1291,6 +1304,8 @@ func (m *Model) viewSummary(iw, room int) ([]string, string) {
 	home := a.HomeURL
 	if home == "" {
 		home = "none"
+	} else if m.offline {
+		home += "  (applied at your first login, once online)"
 	}
 	out = append(out, "",
 		kv("Computer", style.Fg, a.Hostname+"    user "+a.User),

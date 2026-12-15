@@ -2,6 +2,7 @@ package install
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -157,5 +158,140 @@ func TestMirrorURL(t *testing.T) {
 	}
 	if mirrorURL("# none\n") != "" {
 		t.Error("empty list")
+	}
+}
+
+// fakeOffline plays an offline ISO: packages on the stick, the network optional.
+type fakeOffline struct {
+	fakeNet
+	prefetched int
+}
+
+func (f *fakeOffline) Offline() bool { return true }
+func (f *fakeOffline) Prefetch()     { f.prefetched++ }
+func (f *fakeOffline) WifiScan() (WifiState, error) {
+	return WifiState{Device: "wlan0", Networks: []WifiNet{
+		{SSID: "eduroam", Strength: 80, Sec: "8021x"},
+		{SSID: "Home", Strength: 60, Sec: "psk"},
+	}}, nil
+}
+
+func TestOfflineContinuesByDefault(t *testing.T) {
+	f := &fakeOffline{}
+	m := newNetModel(t, f)
+	drive(m, m.Init())
+	if m.step != stNet || m.np != npList || m.nCur != 0 {
+		t.Fatalf("step %d phase %d cursor %d\n%s", m.step, m.np, m.nCur, screen(m))
+	}
+	s := screen(m)
+	for _, want := range []string{"Network (optional)", "Everything needed is on this stick", "only used for your jos-home",
+		"Continue without a network", "eduroam", "Offline install"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("no %q on the screen:\n%s", want, s)
+		}
+	}
+	press(m, "enter") // the first row is the default
+	if m.step != stDisk {
+		t.Fatalf("Enter does not continue without a network: step %d\n%s", m.step, screen(m))
+	}
+	if f.prefetched != 0 {
+		t.Error("an offline ISO must not start the package download")
+	}
+}
+
+func TestOfflineDoesNotWaitForTheCheck(t *testing.T) {
+	m := newNetModel(t, &fakeOffline{})
+	cmd := m.Init() // the connection check has not answered yet
+	if m.np != npCheck {
+		t.Fatalf("phase %d", m.np)
+	}
+	if s := screen(m); !strings.Contains(s, "press Enter to continue without a network") {
+		t.Fatalf("no way out while checking:\n%s", s)
+	}
+	press(m, "enter")
+	if m.step != stDisk {
+		t.Fatalf("still waiting: step %d", m.step)
+	}
+	drive(m, cmd) // the late answer must not pull the wizard back or fail
+	if m.step != stDisk {
+		t.Fatalf("a late network answer moved the wizard to step %d", m.step)
+	}
+}
+
+func TestOfflineOnlineAnywayDoesNotPrefetch(t *testing.T) {
+	f := &fakeOffline{fakeNet: fakeNet{online: true}}
+	m := newNetModel(t, f)
+	drive(m, m.Init())
+	if m.step != stDisk || f.prefetched != 0 {
+		t.Fatalf("step %d, prefetch calls %d", m.step, f.prefetched)
+	}
+}
+
+func TestOfflineEnterpriseWifi(t *testing.T) {
+	m := newNetModel(t, &fakeOffline{})
+	drive(m, m.Init())
+	press(m, "j", "enter") // eduroam, 802.1X
+	s := screen(m)
+	if m.step != stNet || !strings.Contains(s, "eduroam cannot be joined here") || !strings.Contains(s, "jos wifi") ||
+		strings.Contains(s, "plug in a cable") {
+		t.Fatalf("802.1X message:\n%s", s)
+	}
+	press(m, "k", "enter")
+	if m.step != stDisk {
+		t.Fatalf("step %d", m.step)
+	}
+}
+
+func TestOfflineJoinStillWorks(t *testing.T) {
+	f := &fakeOffline{}
+	m := newNetModel(t, f)
+	drive(m, m.Init())
+	press(m, "j", "j", "enter", "rightpass", "enter") // Home, with its password
+	if f.joined != "Home" || m.step != stDisk {
+		t.Fatalf("joined %q, step %d\n%s", f.joined, m.step, screen(m))
+	}
+	if f.prefetched != 0 {
+		t.Error("joined a network on an offline ISO: no download wanted")
+	}
+}
+
+func TestOnlineIsoKeepsItsTexts(t *testing.T) {
+	m := newNetModel(t, &fakeNet{})
+	drive(m, m.Init())
+	s := screen(m)
+	if !strings.Contains(s, "so it needs the internet") || strings.Contains(s, "Continue without a network") {
+		t.Fatalf("online ISO screen changed:\n%s", s)
+	}
+}
+
+func TestOfflineHomeAndSummaryTexts(t *testing.T) {
+	m := newNetModel(t, &fakeOffline{})
+	m.step = stHome
+	if s := screen(m); !strings.Contains(s, "at your first login, once the new system is online") {
+		t.Fatalf("home screen:\n%s", s)
+	}
+	m.home = "https://github.com/me/jos-home"
+	m.mode, m.disk = "disk", Disk{Path: "/dev/vda", Size: 100 * GiB}
+	m.step = stSummary
+	if s := screen(m); !strings.Contains(s, "applied at your first login") {
+		t.Fatalf("summary:\n%s", s)
+	}
+}
+
+func TestSysOffline(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("JOS_OFFLINE_DIR", dir)
+	s := &Sys{}
+	if s.Offline() {
+		t.Error("an empty folder is not an offline ISO")
+	}
+	if err := os.MkdirAll(dir+"/repo", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/repo/core.db", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Offline() {
+		t.Error("a folder with repo/core.db is an offline ISO")
 	}
 }

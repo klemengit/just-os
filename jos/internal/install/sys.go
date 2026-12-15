@@ -204,6 +204,21 @@ func (s *Sys) Start(env []string) (*Job, error) {
 	}, nil
 }
 
+// offlineDir is the package folder of an offline ISO (JOS_OFFLINE_DIR replaces it).
+func offlineDir() string {
+	if d := os.Getenv("JOS_OFFLINE_DIR"); d != "" {
+		return d
+	}
+	return "/opt/jos-offline"
+}
+
+// Offline says whether the ISO carries its packages: the folder holds a
+// mirror of the Arch repos (install/make-offline).
+func (s *Sys) Offline() bool {
+	st, err := os.Stat(filepath.Join(offlineDir(), "repo", "core.db"))
+	return err == nil && st.Mode().IsRegular()
+}
+
 func (s *Sys) Reboot() error { return exec.Command("systemctl", "reboot").Run() }
 
 func (s *Sys) Loadkeys(layout string) string {
