@@ -158,7 +158,7 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
 | Firewall | ufw, incoming blocked. `sudo ufw status numbered` to look. Open ports only for a reason, ask first. |
 | Updates | `jos update` (read the news it shows first). Reboot when it says so. |
 | Links | `BROWSER=jos-open` opens links detached from the terminal. |
-| Default browser | Brave Origin (`/etc/xdg/mimeapps.list`). Change: `xdg-settings set default-web-browser NAME.desktop` (writes `~/.config/mimeapps.list`, which wins). |
+| Default apps | Defaults in `/etc/xdg/mimeapps.list` (images imv, video and audio mpv, PDF browser, text nvim in foot, folders `fe.desktop` if installed else a terminal in the folder, archives `jos-extract`). Launcher: Default apps (`jos-default-apps`: kind, then app). It writes `~/.config/mimeapps.list` (wins), which can also be edited: `image/png=imv.desktop;`. Browser: `xdg-settings set default-web-browser NAME.desktop`. Extra .desktop files for these: `/usr/local/share/applications/jos-*.desktop`. |
 | NVIDIA card | `install/35-nvidia.sh` installs `nvidia-open` (and `-lts`) at install when a card from 2018 or newer is present. Installed system: `jos update`, then `sudo sh ~/.local/share/just-os/install/35-nvidia.sh`, reboot. |
 | Low battery | `jos-battery` (started by Hyprland) notifies at 20 % and, critical, at 10 % while discharging. It only warns, never suspends. |
 | Night light | `jos-nightlight` (hyprsunset, 4000 K). Another warm temperature: a line `temperature=5000` (1000 to 5999) in `~/.config/just-os/nightlight`. |

@@ -38,8 +38,8 @@ if [ -d "$share" ]; then
     fi
 fi
 
-# config/<app>/ -> /usr/share/just-os/<app>/ (dconf, initcpio and xdg go to /etc below)
-(cd "$src/config" && find . -type f ! -path './dconf/*' ! -path './initcpio/*' ! -path './xdg/*') |
+# config/<app>/ -> /usr/share/just-os/<app>/ (dconf, initcpio and xdg go to /etc below, applications to /usr/local/share/applications)
+(cd "$src/config" && find . -type f ! -path './dconf/*' ! -path './initcpio/*' ! -path './xdg/*' ! -path './applications/*') |
     while read -r f; do
         case " $failed " in *" $f "*) continue ;; esac
         copy "$src/config/$f" "$share/${f#./}"
@@ -119,8 +119,15 @@ if [ -n "$out" ]; then
     if command -v dconf >/dev/null; then dconf update; fi
 fi
 
-# Default web browser
+# Default apps (browser, images, video, PDF, text, folders, archives), and the
+# few .desktop files they need that no package ships. /usr/local/share is the
+# place for files that are not from a package.
 copy "$src/config/xdg/mimeapps.list" /etc/xdg/mimeapps.list
+apps=$(for f in "$src"/config/applications/*.desktop; do copy "$f" "/usr/local/share/applications/${f##*/}"; done)
+if [ -n "$apps" ]; then
+    echo "$apps"
+    if command -v update-desktop-database >/dev/null; then update-desktop-database /usr/local/share/applications; fi
+fi
 
 # initramfs hook to boot read-only snapshots (config/initcpio/README)
 copy "$src/config/initcpio/sd-btrfs-overlayfs" /etc/initcpio/install/sd-btrfs-overlayfs

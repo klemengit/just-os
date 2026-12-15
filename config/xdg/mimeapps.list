@@ -1,7 +1,105 @@
-# just-os default apps (/etc/xdg/mimeapps.list). The first one installed is used.
-# Your own choice wins: xdg-settings set default-web-browser NAME.desktop
+# just-os default apps (/etc/xdg/mimeapps.list, replaced by updates). The first
+# one that is installed is used. Your own choice wins: "Default apps" in the
+# launcher (jos-default-apps), or edit ~/.config/mimeapps.list yourself:
+#   xdg-mime default imv.desktop image/png     xdg-settings set default-web-browser NAME.desktop
+# The "# kind:" lines group the types for jos-default-apps, which reads this file.
+# fe.desktop is a personal file manager that is not part of just-os.
 [Default Applications]
+
+# kind: Browser
 x-scheme-handler/http=brave-origin.desktop;chromium.desktop;
 x-scheme-handler/https=brave-origin.desktop;chromium.desktop;
 text/html=brave-origin.desktop;chromium.desktop;
 application/xhtml+xml=brave-origin.desktop;chromium.desktop;
+
+# kind: Images
+image/png=imv.desktop;
+image/jpeg=imv.desktop;
+image/gif=imv.desktop;
+image/webp=imv.desktop;
+image/bmp=imv.desktop;
+image/tiff=imv.desktop;
+image/svg+xml=imv.desktop;
+image/avif=imv.desktop;
+image/heif=imv.desktop;
+image/heic=imv.desktop;
+image/jxl=imv.desktop;
+
+# kind: Video
+video/mp4=mpv.desktop;
+video/x-matroska=mpv.desktop;
+video/webm=mpv.desktop;
+video/quicktime=mpv.desktop;
+video/x-msvideo=mpv.desktop;
+video/mpeg=mpv.desktop;
+video/ogg=mpv.desktop;
+video/x-flv=mpv.desktop;
+video/3gpp=mpv.desktop;
+video/mp2t=mpv.desktop;
+video/x-ms-wmv=mpv.desktop;
+video/x-m4v=mpv.desktop;
+
+# kind: Audio
+audio/mpeg=mpv.desktop;
+audio/flac=mpv.desktop;
+audio/x-flac=mpv.desktop;
+audio/ogg=mpv.desktop;
+audio/x-vorbis+ogg=mpv.desktop;
+audio/opus=mpv.desktop;
+audio/x-opus+ogg=mpv.desktop;
+audio/wav=mpv.desktop;
+audio/x-wav=mpv.desktop;
+audio/mp4=mpv.desktop;
+audio/x-m4a=mpv.desktop;
+audio/aac=mpv.desktop;
+audio/webm=mpv.desktop;
+audio/x-matroska=mpv.desktop;
+audio/x-ms-wma=mpv.desktop;
+audio/x-mpegurl=mpv.desktop;
+
+# kind: PDF
+application/pdf=brave-origin.desktop;chromium.desktop;
+
+# kind: Text
+text/plain=jos-editor.desktop;
+text/markdown=jos-editor.desktop;
+text/x-markdown=jos-editor.desktop;
+text/x-log=jos-editor.desktop;
+text/csv=jos-editor.desktop;
+text/x-python=jos-editor.desktop;
+text/x-shellscript=jos-editor.desktop;
+application/x-shellscript=jos-editor.desktop;
+application/json=jos-editor.desktop;
+application/toml=jos-editor.desktop;
+application/yaml=jos-editor.desktop;
+application/x-yaml=jos-editor.desktop;
+text/yaml=jos-editor.desktop;
+application/xml=jos-editor.desktop;
+text/xml=jos-editor.desktop;
+text/x-csrc=jos-editor.desktop;
+text/x-chdr=jos-editor.desktop;
+text/x-c++src=jos-editor.desktop;
+text/x-c++hdr=jos-editor.desktop;
+text/x-java=jos-editor.desktop;
+text/x-rust=jos-editor.desktop;
+text/x-go=jos-editor.desktop;
+text/x-lua=jos-editor.desktop;
+text/x-makefile=jos-editor.desktop;
+text/x-tex=jos-editor.desktop;
+text/css=jos-editor.desktop;
+text/javascript=jos-editor.desktop;
+application/javascript=jos-editor.desktop;
+
+# kind: Folders
+inode/directory=fe.desktop;jos-folder.desktop;
+
+# kind: Archives
+application/zip=jos-extract.desktop;
+application/x-tar=jos-extract.desktop;
+application/gzip=jos-extract.desktop;
+application/x-compressed-tar=jos-extract.desktop;
+application/x-xz=jos-extract.desktop;
+application/x-xz-compressed-tar=jos-extract.desktop;
+application/zstd=jos-extract.desktop;
+application/x-zstd-compressed-tar=jos-extract.desktop;
+application/x-7z-compressed=jos-extract.desktop;

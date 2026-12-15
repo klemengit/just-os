@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal in the folder
+Comment=Open a terminal in the folder
+Exec=foot -D %f
+Icon=utilities-terminal
+NoDisplay=true
+MimeType=inode/directory;

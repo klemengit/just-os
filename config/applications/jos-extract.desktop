@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Extract here
+Comment=Extract into a new folder next to the archive
+Exec=jos-extract %F
+Icon=package-x-generic
+NoDisplay=true
+MimeType=application/zip;application/x-tar;application/gzip;application/x-compressed-tar;application/x-xz;application/x-xz-compressed-tar;application/zstd;application/x-zstd-compressed-tar;application/x-7z-compressed;

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Text editor (terminal)
+Comment=Open the file in $EDITOR (nvim) in a terminal
+Exec=foot --app-id=jos-edit -e jos-edit %F
+Icon=text-editor
+NoDisplay=true
+MimeType=text/plain;text/markdown;

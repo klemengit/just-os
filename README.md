@@ -118,6 +118,13 @@ Rare actions have no key; find them in the launcher (for example "Record audio":
 A few things run by themselves: a notification warns at 20 % and 10 % battery
 (`jos-battery`, it only warns and never suspends).
 
+Files open in the default app of their kind: images in imv, video and audio in
+mpv, PDF in the browser, text in nvim (in a terminal), folders in `fe` if you
+have it, else a terminal in the folder, archives are extracted next to the file
+into a folder of their own (`jos-extract`). "Default apps" in the launcher
+(`jos-default-apps`) changes the app per kind; it writes
+`~/.config/mimeapps.list`, a plain file you can edit instead.
+
 Claude Code knows just-os: a `just-os` skill is installed for it (a link to `/usr/share/just-os/claude/skills/just-os`, refreshed by updates).
 
 The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,

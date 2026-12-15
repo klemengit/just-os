@@ -1,0 +1,75 @@
+#!/bin/sh
+# jos-default-apps: choose the default app for a kind of file (launcher: "Default apps").
+# First the kind and its current app, then one of the installed apps that open it.
+# The choice goes to ~/.config/mimeapps.list (xdg-mime; xdg-settings for the
+# browser), which wins over the just-os defaults. That file is plain text and can
+# be edited by hand instead: image/png=imv.desktop;
+# The types of each kind are the "# kind: NAME" groups in /etc/xdg/mimeapps.list
+# (JOS_MIMEAPPS replaces that path); its first type is the one the apps are looked up by.
+mimeapps=${JOS_MIMEAPPS:-/etc/xdg/mimeapps.list}
+dirs="${XDG_DATA_HOME:-$HOME/.local/share} $(printf '%s' "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" | tr ':' ' ')"
+
+# types KIND: the MIME types of the kind, one per line
+types() { awk -v k="$1" '/^# kind: /{cur=substr($0,9); next} cur==k && /^[^#=]+=/{sub(/=.*/,""); print}' "$mimeapps"; }
+
+# desktop_name ID: the Name= of the .desktop file (the id when there is none)
+desktop_name() {
+    for d in $dirs; do
+        [ -f "$d/applications/$1" ] || continue
+        n=$(sed -n 's/^Name=//p' "$d/applications/$1" | head -n 1)
+        printf '%s\n' "${n:-${1%.desktop}}"
+        return
+    done
+    printf '%s\n' "${1%.desktop}"
+}
+
+# current KIND TYPE: the name of the app now chosen for the kind
+current() {
+    if [ "$1" = Browser ]; then id=$(xdg-settings get default-web-browser 2>/dev/null)
+    else id=$(xdg-mime query default "$2" 2>/dev/null); fi
+    if [ -n "$id" ]; then desktop_name "$id"; else echo "none"; fi
+}
+
+# apps TYPE: "id<TAB>Name" of the installed apps that declare TYPE, first folder first
+apps() {
+    ere=$(printf '%s' "$1" | sed 's/[.+*?]/\\&/g')
+    for d in $dirs; do
+        grep -slE "^MimeType=(.*;)?$ere;?(;.*)?$" "$d"/applications/*.desktop 2>/dev/null
+    done | while read -r f; do
+        grep -qx 'Hidden=true' "$f" && continue
+        id=${f##*/}
+        printf '%s\t%s\n' "$id" "$(desktop_name "$id")"
+    done | awk -F'\t' '!seen[$1]++'
+}
+
+kinds="Browser Images Video Audio PDF Text Folders Archives"
+menu=$(for k in $kinds; do
+    t=$(types "$k" | head -n 1); [ "$k" = Browser ] && t=x-scheme-handler/https
+    printf '%-10s %s\n' "$k" "$(current "$k" "$t")"
+done)
+sel=$(printf '%s\n' "$menu" | fuzzel --dmenu --prompt 'Default app for  ' --width 40 --lines 8) || exit 0
+kind=${sel%% *}
+[ -n "$kind" ] || exit 0
+
+t=$(types "$kind" | head -n 1); [ "$kind" = Browser ] && t=x-scheme-handler/https
+list=$(apps "$t")
+if [ -z "$list" ]; then
+    command -v notify-send >/dev/null && notify-send "No app installed for $kind"
+    exit 0
+fi
+now=$(current "$kind" "$t")
+i=$(printf '%s\n' "$list" | cut -f2 | awk -v n="$now" '{print ($0 == n ? "* " : "  ") $0}' |
+    fuzzel --dmenu --index --prompt "$kind  " --width 40 --lines 10) || exit 0
+[ -n "$i" ] || exit 0
+id=$(printf '%s\n' "$list" | sed -n "$((i + 1))p" | cut -f1)
+[ -n "$id" ] || exit 0
+
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}"
+if [ "$kind" = Browser ]; then
+    xdg-settings set default-web-browser "$id"
+else
+    # shellcheck disable=SC2046
+    xdg-mime default "$id" $(types "$kind")
+fi
+command -v notify-send >/dev/null && notify-send -t 2000 "$kind: $(desktop_name "$id")"
+exit 0

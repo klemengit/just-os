@@ -1,0 +1,4 @@
+#!/bin/sh
+# jos-edit FILE...: open the files in $EDITOR (nvim unless you set another in
+# ~/.config/bash/user.sh). Run in a terminal by config/applications/jos-editor.desktop.
+exec "${EDITOR:-nvim}" "$@"

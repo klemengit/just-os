@@ -77,6 +77,9 @@ wl-clipboard
 cups
 avahi
 nss-mdns
+# Files: image viewer and video/audio player (default apps, see config/xdg/mimeapps.list)
+imv
+mpv
 # Tools: version control (git, GitHub CLI, large files), editor, search, JSON, git TUI, monitor, file copy, terminal multiplexer
 git
 github-cli

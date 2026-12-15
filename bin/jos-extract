@@ -1,0 +1,32 @@
+#!/bin/sh
+# jos-extract FILE...: extract each archive next to it, into a new folder of its
+# own (named like the archive), never into an existing one. The default app for
+# archives (config/applications/jos-extract.desktop); bsdtar reads zip, tar,
+# gz, xz, zst and 7z and refuses paths that leave the folder.
+say() { command -v notify-send >/dev/null && notify-send -a jos-extract "$@"; return 0; }
+
+status=0
+for f in "$@"; do
+    d=${f%/*}; [ "$d" = "$f" ] && d=.
+    b=${f##*/}
+    # The folder name is the file name without the archive ending
+    n=$b
+    for e in .tar.gz .tar.xz .tar.zst .tar.bz2 .tgz .txz .tzst .tar .zip .7z .gz .xz .zst; do
+        case $b in *"$e") n=${b%"$e"}; break ;; esac
+    done
+    [ -n "$n" ] || n=$b
+    dir=$d/$n i=1
+    while [ -e "$dir" ]; do i=$((i + 1)); dir=$d/$n-$i; done
+    mkdir -- "$dir" || { status=1; continue; }
+    # A plain .gz, .xz or .zst (one compressed file, not a tar) has no folder inside: bsdcat unpacks it.
+    plain=
+    case $b in *.tar.*) ;; *.gz | *.xz | *.zst) plain=1 ;; esac
+    if err=$(bsdtar -xf "$f" -C "$dir" 2>&1) || { [ -n "$plain" ] && bsdcat "$f" > "$dir/$n" 2>/dev/null; }; then
+        say -u low "Extracted $b" "${dir##*/}"
+    else
+        rmdir "$dir" 2>/dev/null
+        say -u critical "Could not extract $b" "$err"
+        status=1
+    fi
+done
+exit $status
