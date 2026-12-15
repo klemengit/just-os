@@ -137,7 +137,9 @@ class VM:
         self.sock = None
         self.n = 0
 
-    def start(self, iso, disk, vars_fd, ssh_port):
+    def start(self, iso, disk, vars_fd, ssh_port, net=True):
+        nic = (["-netdev", f"user,id=n0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22",
+                "-device", "virtio-net-pci,netdev=n0"] if net else ["-nic", "none"])
         cmd = [
             "qemu-system-x86_64", "-name", f"jos-vmtest-{self.name}",
             "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", str(self.args.cpus), "-m", self.args.mem,
@@ -145,8 +147,7 @@ class VM:
             "-drive", f"if=pflash,format=raw,file={vars_fd}",
             "-drive", f"file={disk},if=none,id=d0,format=qcow2",
             "-device", "virtio-blk-pci,drive=d0,bootindex=1",
-            "-netdev", f"user,id=n0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22",
-            "-device", "virtio-net-pci,netdev=n0",
+            *nic,
             "-device", "virtio-rng-pci",
             "-device", "virtio-vga,xres=1920,yres=1080",
             "-display", "none", "-no-reboot",
@@ -352,7 +353,7 @@ class Test:
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(disk), "40G"], check=True)
         shutil.copy(OVMF_VARS, self.run / "OVMF_VARS.fd")
         vm = VM(self.run, "install", a)
-        vm.start(a.iso, disk, self.run / "OVMF_VARS.fd", self.ssh_port)
+        vm.start(a.iso, disk, self.run / "OVMF_VARS.fd", self.ssh_port, net=not a.offline)
         G = "1 Installer"
 
         def need(*a):  # a wizard screen that is not there stops the install: no typing blind
@@ -360,27 +361,10 @@ class Test:
                 raise Abort
 
         try:
-            # The network screen is up for about a second when the cable works:
-            # grab frames fast, read them afterwards.
-            frames = vm.grab_until("vda", 300)
-            net = None
-            for f in reversed(frames[-40:]):
-                t, _ = vm.text(png=f)
-                if "Install just" in t and ("1/7" in t or "etwork" in t or "nline" in t):
-                    net = f
-                    break
-            first = "01-network.png"
-            if net:
-                shutil.copy(net, self.run / first)
-                r.shot(first, "network screen (goes on by itself when online)")
-            for f in frames:
-                f.unlink()
-            w, text = vm.wait_text(["vda"], 10)
-            need(G, "ISO boots into the wizard, text readable (OCR finds the title and disk)", w is not None,
-                 text[:600])
-            r.check(G, "network screen: online by itself with the cable (no Wi-Fi asked)", net is not None,
-                    "network screen seen, then the disk screen without a key press" if net
-                    else "network screen not caught (passed in under a frame)", [first] if net else [])
+            if a.offline:
+                self.net_screen_offline(vm, G, need)
+            else:
+                self.net_screen_online(vm, G, need)
             s = vm.shot(r, "02-disk.png", "disk")
             vm.key("ret")
             w, text = vm.wait_text(["erase", "whole disk"], 30)
@@ -452,6 +436,42 @@ class Test:
             return False
         finally:
             vm.stop()
+
+    def net_screen_offline(self, vm, G, need):
+        """No network card: the wizard must offer to go on without a network."""
+        r = self.r
+        w, text = vm.wait_text(["without a network"], 300)
+        time.sleep(3)
+        s = vm.shot(r, "01-network.png", "network screen of the offline ISO, no network card")
+        need(G, "ISO boots into the wizard; the network screen offers to continue without one",
+             w is not None, text[:600], [s])
+        vm.key("ret")
+        w, text = vm.wait_text(["vda"], 30)
+        need(G, "Enter goes on to the disk screen without a network", w is not None, text[:600])
+
+    def net_screen_online(self, vm, G, need):
+        r = self.r
+        # The network screen is up for about a second when the cable works:
+        # grab frames fast, read them afterwards.
+        frames = vm.grab_until("vda", 300)
+        net = None
+        for f in reversed(frames[-40:]):
+            t, _ = vm.text(png=f)
+            if "Install just" in t and ("1/7" in t or "etwork" in t or "nline" in t):
+                net = f
+                break
+        first = "01-network.png"
+        if net:
+            shutil.copy(net, self.run / first)
+            r.shot(first, "network screen (goes on by itself when online)")
+        for f in frames:
+            f.unlink()
+        w, text = vm.wait_text(["vda"], 10)
+        need(G, "ISO boots into the wizard, text readable (OCR finds the title and disk)", w is not None,
+             text[:600])
+        r.check(G, "network screen: online by itself with the cable (no Wi-Fi asked)", net is not None,
+                "network screen seen, then the disk screen without a key press" if net
+                else "network screen not caught (passed in under a frame)", [first] if net else [])
 
     # after the install
 
@@ -599,6 +619,9 @@ class Test:
         r.check(G, "ufw allows 22/tcp from private nets and tailscale0",
                 len(rules) >= 4 and "tailscale0" in out, out)
 
+        if self.args.offline:
+            self.offline_checks()
+
         # 7 browser
         G = "7 Browser and gh"
         rc, out = self.ssh("bash -lic 'echo BROWSER=$BROWSER' 2>/dev/null")
@@ -621,13 +644,29 @@ class Test:
         hung = "rc=124" in out or rc == 124
         r.check(G, "jos self-update --dry-run ends and prints its plan (clone or pull of the checkout)",
                 not hung and "rc=0" in out and re.search(r"(?m)^(clone|pull) ", out) is not None, out)
-        # The real thing, not logged in to gh: the clone (or pull) of the private
-        # repo fails first, so nothing changes; it must end with the hint, not hang.
+        # The real thing, not logged in to gh: just-os is public, so the pull
+        # works. Without a terminal sudo may stop it, but it must never hang.
         rc, out = self.ssh("timeout 120 jos self-update; echo rc=$?", env=True, timeout=150)
         hung = "rc=124" in out or rc == 124
-        hint = [l for l in out.splitlines() if "gh auth login" in l]
-        r.check(G, "jos self-update without a gh login ends with the one-line gh login hint",
-                not hung and len(hint) == 1 and "rc=0" not in out, out)
+        r.check(G, "jos self-update without a gh login ends and does not ask for one",
+                not hung and "gh auth login" not in out, out)
+
+    def offline_checks(self):
+        """What an install without a network must leave behind (the VM is online again now)."""
+        r, G = self.r, "9 Offline install"
+        rc, out = self.ssh("cat /etc/pacman.d/mirrorlist; grep -rn jos-offline /etc/pacman.conf /etc/fstab; "
+                           "ls -d /mnt/jos-offline 2>&1")
+        r.check(G, "normal mirrors are back, nothing points at the stick",
+                "Server = https://" in out and "file://" not in out and "No such file" in out
+                and "conf:" not in out and "fstab:" not in out, out)
+        rc, out = self.ssh("pacman -Q yay-bin claude-code brave-origin-bin omasnap-bin limine-snapper-sync")
+        r.check(G, "the AUR packages are installed", rc == 0, out)
+        rc, out = self.ssh("cd ~/.local/share/just-os && git remote get-url origin && git log -1 --format=%h && "
+                           "git status --short --branch")
+        r.check(G, "just-os checkout from the ISO, origin is GitHub",
+                rc == 0 and "https://github.com/klemengit/just-os" in out, out)
+        rc, out = self.ssh(f"echo {PASSWORD} | sudo -S -p '' pacman -Sy 2>&1 | tail -n 5", timeout=180)
+        r.check(G, "pacman -Sy from the normal mirrors works", "error" not in out.lower() and "core" in out, out)
 
     def go(self):
         a = self.args
@@ -679,6 +718,8 @@ def main():
     p.add_argument("--cpus", type=int, default=4)
     p.add_argument("--install-timeout", type=int, default=3600)
     p.add_argument("--stage-timeout", type=int, default=900)
+    p.add_argument("--offline", action="store_true", help="no network card during the install "
+                   "(on by itself for a just-os-offline-*.iso)")
     a = p.parse_args()
     if not a.reuse:
         if not a.iso:
@@ -686,7 +727,8 @@ def main():
             if not isos:
                 sys.exit("no ISO in out/: build one (install/make-iso) or pass --iso")
             a.iso = str(isos[-1])
-        log(f"ISO {a.iso}")
+        a.offline = a.offline or Path(a.iso).name.startswith("just-os-offline-")
+        log(f"ISO {a.iso}" + (" (installed without a network)" if a.offline else ""))
     sys.exit(Test(a).go())
 
 

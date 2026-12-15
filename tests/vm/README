@@ -1,7 +1,7 @@
 End-to-end VM test: installs the just-os ISO in QEMU, boots the new system
 and checks what a user meets first. One command:
 
-    tests/vm/run [--iso PATH] [--keep] [--reuse RUNDIR] [--mem 8G]
+    tests/vm/run [--iso PATH] [--keep] [--reuse RUNDIR] [--mem 8G] [--offline]
 
 It writes out/vm-test/<time>/report.html: a pass/fail table and the
 screenshots (embedded, the page needs nothing else). The run takes about
@@ -12,6 +12,10 @@ amount the package download during the wizard needs (6 GiB free).
 Needs: qemu-system-x86_64 with KVM, edk2-ovmf (UEFI firmware), tesseract
 (reads the screen to know which screen is up), python3 with python-pillow,
 openssh, git. The ISO: the newest out/just-os-*-x86_64.iso unless --iso.
+
+With an offline ISO (just-os-offline-*.iso, or --offline) the VM has no network
+card during the install, so nothing can be downloaded unnoticed. It gets one at
+the first boot; extra checks: normal mirrors, AUR packages, just-os checkout.
 
 What it does:
 
