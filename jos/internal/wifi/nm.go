@@ -20,6 +20,7 @@ const (
 	ifIP4      = "org.freedesktop.NetworkManager.IP4Config"
 	ifProps    = "org.freedesktop.DBus.Properties"
 
+	devEthernet = 1
 	devWifi     = 2
 	stActivated = 100
 	stFailed    = 120
@@ -158,6 +159,9 @@ func (n *NM) Snapshot() (State, error) {
 	} else {
 		savedMap = cached
 	}
+
+	wg.Add(1)
+	go func() { defer wg.Done(); st.Primary = n.primary() }()
 
 	if v, err := n.obj(nmPath).GetProperty(nmDest + ".WirelessEnabled"); err == nil {
 		st.RadioOn, _ = v.Value().(bool)
@@ -446,4 +450,106 @@ func (n *NM) Forget(net Network) error {
 
 func (n *NM) SetRadio(on bool) error {
 	return n.obj(nmPath).Call(ifProps+".Set", 0, nmDest, "WirelessEnabled", dbus.MakeVariant(on)).Err
+}
+
+// primary reads the connection that holds the default route. A VPN or tunnel
+// is never shown: then the Ethernet or Wi-Fi device with the lowest default
+// route metric is used. It returns nil when nothing is connected.
+func (n *NM) primary() *Primary {
+	if v, err := n.obj(nmPath).GetProperty(nmDest + ".PrimaryConnection"); err == nil {
+		if ac, _ := v.Value().(dbus.ObjectPath); ac != "" && ac != "/" {
+			m, err := n.props(ac, "org.freedesktop.NetworkManager.Connection.Active")
+			if err == nil {
+				id, _ := m["Id"].Value().(string)
+				devs, _ := m["Devices"].Value().([]dbus.ObjectPath)
+				if len(devs) > 0 {
+					if p := n.primaryOn(devs[0], id); p != nil {
+						return p
+					}
+				}
+			}
+		}
+	}
+	var devs []dbus.ObjectPath
+	if n.obj(nmPath).Call(nmDest+".GetDevices", 0).Store(&devs) != nil {
+		return nil
+	}
+	var best *Primary
+	bestMetric := uint32(1<<32 - 1)
+	for _, d := range devs {
+		p := n.primaryOn(d, "")
+		if p == nil {
+			continue
+		}
+		if m := n.defaultMetric(d); m < bestMetric {
+			best, bestMetric = p, m
+		}
+	}
+	return best
+}
+
+// primaryOn describes an activated Ethernet or Wi-Fi device, or returns nil.
+func (n *NM) primaryOn(dev dbus.ObjectPath, name string) *Primary {
+	dp, err := n.props(dev, ifDev)
+	if err != nil || u32(dp["State"]) != stActivated {
+		return nil
+	}
+	p := &Primary{Name: name}
+	p.Iface, _ = dp["Interface"].Value().(string)
+	switch u32(dp["DeviceType"]) {
+	case devEthernet:
+		p.Kind = "ethernet"
+	case devWifi:
+		p.Kind = "wifi"
+		if ap, _ := n.obj(dev).GetProperty(ifWifi + ".ActiveAccessPoint"); ap.Value() != nil {
+			if path, _ := ap.Value().(dbus.ObjectPath); path != "" && path != "/" {
+				if v, err := n.obj(path).GetProperty(ifAP + ".Ssid"); err == nil {
+					if b, ok := v.Value().([]byte); ok {
+						p.Name = string(b)
+					}
+				}
+			}
+		}
+	default:
+		return nil
+	}
+	if ip, _ := dp["Ip4Config"].Value().(dbus.ObjectPath); ip != "" && ip != "/" {
+		if v, err := n.obj(ip).GetProperty(ifIP4 + ".AddressData"); err == nil {
+			if ad, _ := v.Value().([]map[string]dbus.Variant); len(ad) > 0 {
+				p.IP, _ = ad[0]["address"].Value().(string)
+			}
+		}
+	}
+	return p
+}
+
+// defaultMetric is the metric of the device's default route (max when none).
+func (n *NM) defaultMetric(dev dbus.ObjectPath) uint32 {
+	const none = uint32(1<<32 - 1)
+	v, err := n.obj(dev).GetProperty(ifDev + ".Ip4Config")
+	if err != nil {
+		return none
+	}
+	ip, _ := v.Value().(dbus.ObjectPath)
+	if ip == "" || ip == "/" {
+		return none
+	}
+	rv, err := n.obj(ip).GetProperty(ifIP4 + ".RouteData")
+	if err != nil {
+		return none
+	}
+	routes, _ := rv.Value().([]map[string]dbus.Variant)
+	best := none
+	for _, r := range routes {
+		if d, _ := r["dest"].Value().(string); d != "0.0.0.0" {
+			continue
+		}
+		if pf, _ := r["prefix"].Value().(uint32); pf != 0 {
+			continue
+		}
+		if m, ok := r["metric"].Value().(uint32); ok && m < best {
+			best = m
+		}
+	}
+	return best
 }

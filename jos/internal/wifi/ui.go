@@ -477,10 +477,10 @@ func (m *Model) render(termW, termH int) string {
 	if gap < 1 {
 		gap = 1
 	}
-	lines = append(lines, title+strings.Repeat(" ", gap)+right, "")
+	lines = append(lines, title+strings.Repeat(" ", gap)+right, m.inUseLine(), "")
 
 	nets := m.st.Networks
-	bodyH := (bh - 2) - 2 - 2 // inner minus title+blank minus status+help
+	bodyH := (bh - 2) - 3 - 2 // inner minus title+in-use+blank minus status+help
 	switch {
 	case !m.st.Present:
 		lines = append(lines, style.Text("No Wi-Fi device found.", style.Muted, nil, false))
@@ -561,6 +561,31 @@ func (m *Model) render(termW, termH int) string {
 	lines = append(lines, m.statusLine(), m.helpLine())
 	box := style.Box(lines, bw, bh)
 	return lipgloss.Place(termW, termH, lipgloss.Center, lipgloss.Center, box)
+}
+
+// inUseLine says which connection carries the internet traffic.
+func (m *Model) inUseLine() string {
+	label := style.Text("In use: ", style.Muted, nil, false)
+	p := m.st.Primary
+	if p == nil {
+		return label + style.Text("Not connected", style.Muted, nil, false)
+	}
+	kind := "Ethernet"
+	detail := p.Iface
+	switch p.Kind {
+	case "wifi":
+		kind = "Wi-Fi"
+		if p.Name != "" {
+			detail = p.Name
+		}
+	case "other":
+		kind = p.Name
+	}
+	out := label + style.Text(kind, style.Green, nil, true) + "  " + style.Text(detail, style.Fg, nil, false)
+	if p.IP != "" {
+		out += "  " + style.Text(p.IP, style.Cyan, nil, false)
+	}
+	return out
 }
 
 func (m *Model) pwLine(w int) string {

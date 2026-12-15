@@ -36,6 +36,14 @@ type Network struct {
 	ap, conn dbus.ObjectPath // NetworkManager object paths (unused by demo)
 }
 
+// Primary is the connection that carries the internet traffic.
+type Primary struct {
+	Kind  string // "ethernet", "wifi" or "other"
+	Name  string // Wi-Fi network name or connection name
+	Iface string
+	IP    string
+}
+
 // State is a snapshot of the Wi-Fi device. Networks has the active one first.
 type State struct {
 	Device   string
@@ -44,6 +52,7 @@ type State struct {
 	IP       string
 	LastScan int64
 	Networks []Network
+	Primary  *Primary // nil when not connected
 }
 
 var (

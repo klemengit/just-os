@@ -20,6 +20,7 @@ type Demo struct {
 func NewDemo() *Demo {
 	d := &Demo{ev: make(chan struct{}, 1), delay: 2500 * time.Millisecond}
 	d.st = State{Device: "wlan0", Present: true, RadioOn: true, IP: "10.0.0.23", LastScan: 1,
+		Primary: &Primary{Kind: "ethernet", Name: "Wired", Iface: "enp3s0", IP: "192.168.1.20"},
 		Networks: []Network{
 			{SSID: "HomeNet", Strength: 82, Sec: SecWPA2, Saved: true, Active: true},
 			{SSID: "HomeNet_5G", Strength: 64, Sec: SecWPA2, Saved: true},
