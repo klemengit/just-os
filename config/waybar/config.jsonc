@@ -15,7 +15,9 @@
   "hyprland/workspaces": {
     "all-outputs": true,
     "format": "{id}",
-    "persistent-workspaces": { "*": [1, 2, 3, 4, 5] }
+    "persistent-workspaces": { "*": [1, 2, 3, 4, 5] },
+    // jos-mirror's own workspaces (one per external monitor) stay out of the bar
+    "ignore-workspaces": ["^mirror-"]
   },
   "clock": { "format": "{:%a %d %b  %H:%M}", "tooltip-format": "{:%A %d %B %Y, week %V}" },
   "tray": { "spacing": 8 },
