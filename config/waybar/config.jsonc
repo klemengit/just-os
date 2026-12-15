@@ -19,7 +19,7 @@
     // jos-mirror's own workspaces stay out of the bar (the regex must match the whole name)
     "ignore-workspaces": ["mirror-.*"]
   },
-  "clock": { "format": "{:%a %d %b  %H:%M}", "tooltip-format": "{:%A %d %B %Y, week %V}" },
+  "clock": { "format": "{:%a %d %b  %H:%M}", "tooltip-format": "{:%A %d %B %Y, week %V}", "on-click": "jos-popup jos calendar" },
   "tray": { "spacing": 8 },
   "bluetooth": {
     "format": "󰂯",

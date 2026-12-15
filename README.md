@@ -136,7 +136,7 @@ extra takes the lines out again. Both are untried on real hardware so far.
 Claude Code knows just-os: a `just-os` skill is installed for it (a link to `/usr/share/just-os/claude/skills/just-os`, refreshed by updates).
 
 The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
-`drives`, `record`, `vpn`, `agents`, plus:
+`drives`, `record`, `vpn`, `agents`, `calendar` (click the clock in the bar), plus:
 
 - `jos update`: shows the Arch news, then updates pacman and AUR packages, and
   checks for firmware updates and needed reboots.

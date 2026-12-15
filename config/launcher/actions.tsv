@@ -10,6 +10,7 @@ Display layout	󰍹	jos-popup jos display	Setup
 Power	󰁹	jos-popup jos power	Setup
 Agents	󱚣	jos-popup jos agents	Setup
 USB drives	󰕓	jos-popup jos drives	Setup
+Calendar	󰃭	jos-popup jos calendar	Setup
 Printers	󰐪	lpstat -r >/dev/null; xdg-open http://localhost:631	Setup
 Nightlight	󰖔	jos-nightlight	Toggle
 Screen lock pause	󰅶	jos-idle	Toggle
