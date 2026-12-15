@@ -1,0 +1,73 @@
+#!/bin/sh
+# jos-pam-auth add|remove NAME SERVICE ['AUTH LINE']   (run as root, by extras)
+# Adds one line such as "auth sufficient pam_fprintd.so" at the top of the auth
+# stack of /etc/pam.d/SERVICE, marked "# just-os:NAME", or takes exactly that
+# line out again. The password keeps working: the line is only "sufficient",
+# so when it does not succeed PAM goes on to the next line, the password.
+# Safe to run again. The new file is written beside the old one, checked
+# (the old file plus that one line, nothing else) and then moved over it, so
+# sudo and login are never half-written. The first original is kept in
+# /etc/just-os/pam-backup/. A service that has no file in /etc/pam.d (polkit-1
+# ships its file in /usr/lib/pam.d) gets a copy of the packaged one first; it is
+# deleted again when it is back to the packaged content.
+# JOS_PAM_DIR, JOS_PAM_VENDOR, JOS_PAM_LIB and JOS_PAM_BACKUP replace the
+# default folders, for tests.
+dir=${JOS_PAM_DIR:-/etc/pam.d}
+vendor=${JOS_PAM_VENDOR:-/usr/lib/pam.d}
+lib=${JOS_PAM_LIB:-/usr/lib/security}
+backup=${JOS_PAM_BACKUP:-/etc/just-os/pam-backup}
+
+die() { echo "jos-pam-auth: $*" >&2; exit 1; }
+[ $# -ge 3 ] || die "usage: jos-pam-auth add|remove NAME SERVICE ['AUTH LINE']"
+op=$1 name=$2 svc=$3 line=$4
+case $name$svc in *[!A-Za-z0-9._-]*) die "bad name" ;; esac
+file=$dir/$svc
+mark="# just-os:$name"
+
+tmp=
+trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT INT TERM
+
+# Source of the new content: the file itself, else the packaged one.
+src=$file
+[ -f "$src" ] || src=$vendor/$svc
+
+case $op in
+add)
+    [ -n "$line" ] || die "no line to add"
+    [ -f "$src" ] || { echo "jos-pam-auth: no PAM file for $svc, skipped"; exit 0; }
+    mod=$(printf '%s\n' "$line" | awk '{print $3}')
+    [ -e "$lib/$mod" ] || die "$lib/$mod is not installed, $svc left as it is"
+    if [ -f "$file" ] && grep -qF "$mark" "$file"; then exit 0; fi
+    tmp=$(mktemp "$file.XXXXXX") || die "cannot write in $dir"
+    # Before the first line that is not a comment or blank
+    awk -v l="$line $mark" '
+        !done && $0 !~ /^[ \t]*(#|$)/ { print l; done = 1 }
+        { print }
+        END { if (!done) print l }' "$src" > "$tmp"
+    # Check: without our line it is the old file, and one line longer.
+    grep -vF "$mark" "$tmp" | cmp -s - "$src" || die "check failed, $svc left as it is"
+    [ "$(wc -l < "$tmp")" -eq $(($(wc -l < "$src") + 1)) ] || die "check failed, $svc left as it is"
+    grep -qE '^auth[ \t]' "$tmp" || die "check failed, $svc left as it is"
+    mkdir -p "$backup"
+    [ ! -f "$file" ] || [ -e "$backup/$svc.orig" ] || cp -p "$file" "$backup/$svc.orig"
+    chmod 644 "$tmp"
+    mv "$tmp" "$file" && tmp=
+    echo "added to $file: $line"
+    ;;
+remove)
+    [ -f "$file" ] && grep -qF "$mark" "$file" || exit 0
+    tmp=$(mktemp "$file.XXXXXX") || die "cannot write in $dir"
+    grep -vF "$mark" "$file" > "$tmp"
+    [ -s "$tmp" ] || die "check failed, $svc left as it is"
+    if [ -f "$vendor/$svc" ] && cmp -s "$tmp" "$vendor/$svc"; then
+        rm -f "$file" "$tmp"
+        tmp=
+        echo "removed $file (the packaged $vendor/$svc is used again)"
+    else
+        chmod 644 "$tmp"
+        mv "$tmp" "$file" && tmp=
+        echo "removed the $name line from $file"
+    fi
+    ;;
+*) die "usage: jos-pam-auth add|remove NAME SERVICE ['AUTH LINE']" ;;
+esac

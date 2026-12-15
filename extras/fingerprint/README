@@ -1,0 +1,7 @@
+Fingerprint reader: use a finger instead of the password for sudo, admin windows (polkit) and the lock screen.
+
+Not tried on real hardware yet.
+
+Setup adds one line `auth sufficient pam_fprintd.so` (with a `# just-os:fingerprint` marker) at the top of /etc/pam.d/sudo and /etc/pam.d/polkit-1 (a copy of the packaged polkit-1 is made in /etc/pam.d if there is none), and a `fingerprint` block to your ~/.config/hypr/hyprlock.conf (hyprlock reads the reader itself; if that file is a link into jos-home, the block is in your jos-home repo). The password always still works: when the finger does not match, or no finger is enrolled, PAM asks for the password next (after at most 10 s). Backups of the changed PAM files are in /etc/just-os/pam-backup/. Removing the extra takes out exactly those lines.
+
+Then enrol a finger: launcher "Enroll fingerprint" (or `fprintd-enroll` in a terminal). Check the reader is supported: `fprintd-list $USER` after enrolling. Enrolled prints stay in /var/lib/fprint after removal; delete them with `fprintd-delete $USER`.

@@ -1,0 +1,9 @@
+Security key (FIDO2 / U2F, for example a YubiKey): touch the key instead of typing the password for sudo and admin windows (polkit).
+
+Not tried on real hardware yet.
+
+Setup adds one line `auth sufficient pam_u2f.so cue` (with a `# just-os:security-key` marker) at the top of /etc/pam.d/sudo and /etc/pam.d/polkit-1 (a copy of the packaged polkit-1 is made in /etc/pam.d if there is none). The password always still works: with the key not plugged in, or not registered, PAM asks for the password next. With the key plugged in, it first waits for a touch (some seconds), then asks for the password. Backups of the changed PAM files are in /etc/just-os/pam-backup/. Removing the extra takes out exactly those lines.
+
+The lock screen is not changed: hyprlock would not take the password while it waits for a touch. Use the fingerprint extra there, or the password.
+
+Register a key: launcher "Register security key" (the key is written to ~/.config/Yubico/u2f_keys; run it again with a second key to add it). Without a registered key nothing changes.

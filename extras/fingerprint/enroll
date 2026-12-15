@@ -1,0 +1,6 @@
+#!/bin/sh
+# Enrol a finger for the current user (launcher: "Enroll fingerprint").
+# Run in a terminal window; waits for Enter at the end so the result can be read.
+fprintd-enroll
+printf '\nPress Enter to close. '
+read -r _

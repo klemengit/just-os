@@ -125,6 +125,11 @@ into a folder of their own (`jos-extract`). "Default apps" in the launcher
 (`jos-default-apps`) changes the app per kind; it writes
 `~/.config/mimeapps.list`, a plain file you can edit instead.
 
+Extras `fingerprint` and `security-key` let a finger or a security key replace
+the password for sudo, admin windows and (fingerprint) the lock screen. They add
+only `auth sufficient` lines, so the password always works, and removing the
+extra takes the lines out again. Both are untried on real hardware so far.
+
 Claude Code knows just-os: a `just-os` skill is installed for it (a link to `/usr/share/just-os/claude/skills/just-os`, refreshed by updates).
 
 The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,

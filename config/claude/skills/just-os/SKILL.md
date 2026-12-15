@@ -122,6 +122,13 @@ Optional software, off by default, in `/usr/share/just-os/extras/NAME/`.
   `localsend`) and remove them in `uninstall/`. The docker extra closes
   published ports to other machines (`ufw-docker`); open one with `sudo ufw-docker allow CONTAINER PORT`.
 
+- Extras `fingerprint` (fprintd) and `security-key` (pam-u2f), both untried on real hardware: their `setup/`
+  adds one marked `auth sufficient` line at the top of `/etc/pam.d/sudo` and `polkit-1` with
+  `sudo jos-pam-auth add NAME SERVICE 'LINE'` (checked, backed up in `/etc/just-os/pam-backup/`; `remove`
+  takes out exactly that line). The password keeps working. Fingerprint also adds a marked `auth { fingerprint }`
+  block to the user's `~/.config/hypr/hyprlock.conf`. Launcher: "Enroll fingerprint", "Register security key".
+  Never edit those PAM files by hand; use `jos-pam-auth`.
+
 ## Key bindings and the launcher
 
 Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `mainMod` is SUPER.

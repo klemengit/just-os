@@ -1,0 +1,24 @@
+#!/bin/sh
+# Register a security key for the current user (launcher: "Register security key").
+# The first key starts ~/.config/Yubico/u2f_keys, later ones are added to it.
+# Run in a terminal window; waits for Enter at the end so the result can be read.
+f=${XDG_CONFIG_HOME:-$HOME/.config}/Yubico/u2f_keys
+mkdir -p "${f%/*}"
+echo "Plug in the key. It blinks: touch it."
+if [ -s "$f" ]; then
+    # -n: only the key, the user name is already in the file
+    new=$(pamu2fcfg -n)
+    [ -n "$new" ] && out="$(cat "$f")$new"
+else
+    new=$(pamu2fcfg -u "$USER")
+    out=$new
+fi
+if [ -n "$new" ] && printf '%s\n' "$out" | grep -q ":"; then
+    [ ! -s "$f" ] || cp -p "$f" "$f.bak"
+    printf '%s\n' "$out" > "$f.new" && chmod 600 "$f.new" && mv "$f.new" "$f"
+    echo "Key registered in $f"
+else
+    echo "No key was registered."
+fi
+printf '\nPress Enter to close. '
+read -r _
