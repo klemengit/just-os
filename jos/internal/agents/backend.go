@@ -37,6 +37,11 @@ func (a Account) Name() string {
 	return "account"
 }
 
+// hasFiveHour is false for a plan without a 5h limit: it reports only the 7d window.
+func (a Account) hasFiveHour() bool {
+	return a.FiveHour.Pct >= 0 || a.SevenDay.Pct < 0
+}
+
 // State is a snapshot of all accounts.
 type State struct {
 	Accounts []Account

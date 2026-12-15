@@ -384,7 +384,9 @@ func (m *Model) block(i int, labelW, iw int) []string {
 	row := func(label string, l Limit, dim bool) {
 		lines = append(lines, padBg(limitRow(pre, label, labelW, l, iw, dim, bg), iw, bg))
 	}
-	row("5h", a.FiveHour, false)
+	if a.hasFiveHour() {
+		row("5h", a.FiveHour, false)
+	}
 	row("7d", a.SevenDay, false)
 	for _, s := range a.Scoped {
 		row(s.Name, s, true)

@@ -15,3 +15,19 @@ func TestLastLine(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A plan without a 5h limit shows no 5h row; without any usage both rows stay.
+func TestNoFiveHour(t *testing.T) {
+	st, err := Parse([]byte(`{"accounts":[
+		{"number":1,"usage":{"fiveHour":{"pct":34},"sevenDay":{"pct":62}}},
+		{"number":2,"usage":{"sevenDay":{"pct":2}}},
+		{"number":3,"usage":{}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []bool{true, false, true} {
+		if got := st.Accounts[i].hasFiveHour(); got != want {
+			t.Errorf("account %d: hasFiveHour = %v, want %v", i+1, got, want)
+		}
+	}
+}

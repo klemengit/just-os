@@ -126,7 +126,11 @@ func StatusLine(be Backend, or Router) string {
 			if name == "" {
 				name = a.Name()
 			}
-			lines = append(lines, fmt.Sprintf("%s %d %s  5h %s  7d %s", mark, a.Number, name, pctText(a.FiveHour.Pct), pctText(a.SevenDay.Pct)))
+			line := fmt.Sprintf("%s %d %s", mark, a.Number, name)
+			if a.hasFiveHour() {
+				line += "  5h " + pctText(a.FiveHour.Pct)
+			}
+			lines = append(lines, line+"  7d "+pctText(a.SevenDay.Pct))
 		}
 		w.Tooltip = strings.Join(lines, "\n")
 	}
