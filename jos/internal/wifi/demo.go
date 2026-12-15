@@ -1,7 +1,15 @@
 package wifi
 
 import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"errors"
+	"math/big"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -126,3 +134,66 @@ func (d *Demo) SetRadio(on bool) error {
 }
 
 func (d *Demo) Events() <-chan struct{} { return d.ev }
+
+// ---- eduroam finder: a made-up directory, nothing is downloaded ----
+
+func demoProfile(id, name string) IdProfile {
+	return IdProfile{ID: id, Name: name, Type: "eap-config", EapURL: "https://demo.invalid/" + id}
+}
+
+func (d *Demo) Directory(ctx context.Context) ([]Institution, error) {
+	if err := d.wait(ctx); err != nil {
+		return nil, err
+	}
+	mk := func(country string, p []IdProfile, names ...string) Institution {
+		in := Institution{ID: names[0], Name: names[0], Names: names, Country: country, Profiles: p}
+		in.hay = Fold(joinNames(names))
+		return in
+	}
+	one := []IdProfile{demoProfile("one", "")}
+	return []Institution{
+		mk("CZ", one, "Czech Technical University in Prague", "České vysoké učení technické v Praze"),
+		mk("HR", one, "University of Zagreb", "Sveučilište u Zagrebu"),
+		mk("SI", []IdProfile{demoProfile("staff", "Staff and students"), demoProfile("guest", "Guests")},
+			"University of Ljubljana", "Univerza v Ljubljani"),
+		mk("SI", one, "University of Maribor", "Univerza v Mariboru"),
+		mk("AT", one, "Vienna University of Technology", "Technische Universität Wien"),
+	}, nil
+}
+
+func joinNames(n []string) string {
+	s := ""
+	for _, x := range n {
+		s += x + "\n"
+	}
+	return s
+}
+
+func (d *Demo) Profile(ctx context.Context, p IdProfile) (EapConfig, error) {
+	if err := d.wait(ctx); err != nil {
+		return EapConfig{}, err
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return EapConfig{}, err
+	}
+	c := &x509.Certificate{SerialNumber: big.NewInt(7), NotAfter: time.Now().Add(24 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, c, c, &key.PublicKey, key)
+	if err != nil {
+		return EapConfig{}, err
+	}
+	return EapConfig{Method: 0, Domain: "radius.demo.si;radius2.demo.si", Anonymous: "anonymous@demo.si",
+		UserHint: "user@demo.si", CAs: [][]byte{der}}, nil
+}
+
+func (d *Demo) wait(ctx context.Context) error {
+	select {
+	case <-time.After(d.delay / 4):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// CADir keeps the demo certificates out of the real ~/.config.
+func (d *Demo) CADir() string { return filepath.Join(os.TempDir(), "jos-demo-eduroam") }

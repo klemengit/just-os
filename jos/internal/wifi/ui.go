@@ -1,6 +1,7 @@
 package wifi
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ const (
 	modePassword
 	modeEnterprise
 	modeForget
+	modeFind // picking an institution from the 802.1X form
 )
 
 type statusKind int
@@ -49,16 +51,23 @@ type Model struct {
 	be Backend
 	st State
 
-	cur    int
-	off    int
-	mode   mode
-	pw     []rune
-	show   bool
-	pwErr  string
-	ent    *entForm
-	w, h   int
-	status string
-	skind  statusKind
+	cur   int
+	off   int
+	mode  mode
+	pw    []rune
+	show  bool
+	pwErr string
+	ent   *entForm
+
+	// eduroam finder
+	fin        Finder
+	dir        []Institution
+	find       *findState
+	findCancel context.CancelFunc
+	findGen    int
+	w, h       int
+	status     string
+	skind      statusKind
 
 	connecting string
 	failed     map[string]string
@@ -76,7 +85,11 @@ type Model struct {
 
 // New builds the model from an already loaded snapshot so the first frame has data.
 func New(be Backend, st State, t0 time.Time) *Model {
-	return &Model{be: be, st: st, t0: t0, failed: map[string]string{}, w: 72, h: 22}
+	m := &Model{be: be, st: st, t0: t0, failed: map[string]string{}, w: 72, h: 22}
+	if f, ok := be.(Finder); ok {
+		m.fin = f
+	}
+	return m
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -112,7 +125,7 @@ func (m *Model) snapCmd() tea.Cmd {
 }
 
 func (m *Model) tickCmd() tea.Cmd {
-	if m.ticking || !(m.scanning || m.connecting != "") {
+	if m.ticking || !(m.scanning || m.connecting != "" || m.busy()) {
 		return nil
 	}
 	m.ticking = true
@@ -166,9 +179,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// the form belongs to the network it was opened on
 		if n, _ := m.selected(); m.mode != modeList && n.SSID != keep {
+			m.stopFind()
 			m.mode = modeList
 			m.setStatus(stErr, "%s is out of range", keep)
 		} else if n.Active && m.mode != modeForget {
+			m.stopFind()
 			m.mode = modeList // connected meanwhile, nothing left to ask
 		}
 		if m.scanning && m.st.LastScan != m.scanFrom {
@@ -208,7 +223,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setStatus(stOK, "%s", msg.ok)
 		}
 		return m, m.snapCmd()
+	case dirMsg, profMsg:
+		return m, m.findMsg(msg)
 	case tea.PasteMsg:
+		if m.mode == modeFind && m.find != nil && m.find.step == findPick {
+			m.find.query += strings.TrimSpace(msg.Content)
+			m.refilter()
+		}
 		if m.mode == modePassword {
 			m.pw = append(m.pw, []rune(strings.TrimSpace(msg.Content))...)
 		}
@@ -231,6 +252,8 @@ func (m *Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.keyPassword(k, s)
 	case modeEnterprise:
 		return m.keyEnterprise(k, s)
+	case modeFind:
+		return m.keyFind(k, s)
 	case modeForget:
 		if n, ok := m.selected(); ok && s == "y" {
 			m.mode = modeList
@@ -516,6 +539,9 @@ func (m *Model) render(termW, termH int) string {
 			if sel && m.mode == modeEnterprise {
 				ll = append(ll, m.ent.lines(iw)...)
 			}
+			if sel && m.mode == modeFind && m.find != nil {
+				ll = append(ll, m.findLines(iw, bodyH-1)...)
+			}
 			if sel {
 				selLast = len(ll) - 1
 				// a short window cannot show the whole form: follow the field
@@ -611,6 +637,9 @@ func (m *Model) statusLine() string {
 	if m.mode == modeEnterprise && m.ent.warned {
 		return style.Text("Not verified, may be a fake. ⏎ again: connect", style.Yellow, nil, false)
 	}
+	if m.mode == modeEnterprise && m.status == "" && m.ent.ssid == "eduroam" {
+		return style.Text("Press ^f to find your institution: fills in the server and the CA", style.Dim, nil, false)
+	}
 	switch m.skind {
 	case stOK:
 		if m.status != "" {
@@ -633,7 +662,9 @@ func (m *Model) helpLine() string {
 	case modePassword:
 		return style.Help("⏎", "connect", "tab", "show", "^u", "clear", "esc", "cancel")
 	case modeEnterprise:
-		return style.Help("tab", "next", "⏎", "connect", "^s", "show", "^u", "clear", "esc", "cancel")
+		return style.Help("tab", "next", "⏎", "connect", "^f", "find eduroam", "^s", "show", "esc", "cancel")
+	case modeFind:
+		return findHelp()
 	case modeForget:
 		return style.Help("y", "forget", "esc", "cancel")
 	}

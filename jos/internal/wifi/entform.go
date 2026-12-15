@@ -32,13 +32,14 @@ var entHints = [entFields]string{
 // entForm is the login form of an 802.1X network. It is kept after a failed
 // login, so one wrong field does not mean typing everything again.
 type entForm struct {
-	ssid   string
-	text   [entFields]string
-	method int
-	cur    int
-	show   bool
-	err    string
-	warned bool // the next Enter connects without checking the server
+	ssid     string
+	text     [entFields]string
+	method   int
+	cur      int
+	show     bool
+	err      string
+	warned   bool   // the next Enter connects without checking the server
+	userHint string // how user names look at the institution found, user@suffix
 }
 
 func (f *entForm) login() Creds {
@@ -90,6 +91,8 @@ func (m *Model) keyEnterprise(k tea.KeyPressMsg, s string) (tea.Model, tea.Cmd) 
 		f.cur, f.err = (f.cur+entFields-1)%entFields, ""
 	case "ctrl+s":
 		f.show = !f.show
+	case "ctrl+f":
+		return m, m.openFind()
 	case "enter":
 		n, ok := m.selected()
 		if !ok {
@@ -172,7 +175,11 @@ func (f *entForm) lines(w int) []string {
 			l += style.Text("▏", style.Blue, nil, false)
 		}
 		if val == "" && entHints[i] != "" && errW == 0 {
-			l += style.Text(entHints[i], style.Dim, nil, false)
+			hint := entHints[i]
+			if i == entUser && f.userHint != "" {
+				hint = f.userHint
+			}
+			l += style.Text(hint, style.Dim, nil, false)
 		}
 		if errW > 0 {
 			l += "  " + style.Text(f.err, style.Red, nil, false)
@@ -180,4 +187,19 @@ func (f *entForm) lines(w int) []string {
 		out = append(out, style.Fit(l, w))
 	}
 	return out
+}
+
+// fill puts the settings of an institution into the form. The username and
+// the password stay for the user.
+func (f *entForm) fill(r filled) {
+	f.method = r.Method
+	f.text[entServer] = r.Domain
+	if r.Anonymous != "" {
+		f.text[entAnon] = r.Anonymous
+	}
+	if r.CAFile != "" {
+		f.text[entCA] = r.CAFile
+	}
+	f.userHint = r.UserHint
+	f.edited()
 }
