@@ -4,12 +4,19 @@
 # (jos-osd) and the battery warning are set here. Colours stay mako's: a solid
 # box that reads the same on the light and the dark theme.
 
+# The height of the volume and brightness bar above the screen's bottom edge
+# (a margin in its own section does not raise it). Notifications at the top are
+# not affected.
+outer-margin=0,0,120
+
 [app-name=jos-osd]
 # overlay: shown over fullscreen windows too
 layer=overlay
 anchor=bottom-center
-margin=0,0,60
 width=280
+# one thin line: name and value side by side
+format=<b>%s</b>  %b
+padding=3,10
 font=JetBrainsMono Nerd Font 11
 text-alignment=center
 # Not kept in the history: a held key would fill it
