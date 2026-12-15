@@ -1,0 +1,18 @@
+#!/bin/sh
+# jos-lock: hypridle's lock_cmd. Shows the lock screen at a readable laptop
+# brightness (at least 30%), so a screen dimmed nearly to black does not look
+# dead at wake. After unlock it puts the user's own level back, unless they
+# changed the brightness while locked.
+dev=$(brightnessctl -l -c backlight -m 2>/dev/null | head -n1 | cut -d, -f1)
+if [ -n "$dev" ]; then
+    cur=$(brightnessctl -d "$dev" get)
+    floor=$(( $(brightnessctl -d "$dev" max) * 30 / 100 ))
+    if [ "$cur" -lt "$floor" ]; then
+        brightnessctl -q -d "$dev" set "$floor"
+        raised=1
+    fi
+fi
+hyprlock --no-fade-in "$@"
+if [ -n "$raised" ] && [ "$(brightnessctl -d "$dev" get)" = "$floor" ]; then
+    brightnessctl -q -d "$dev" set "$cur"
+fi
