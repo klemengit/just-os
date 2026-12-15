@@ -3,7 +3,7 @@
 #   jos-theme [light|dark|toggle]   no argument = toggle
 #   jos-theme init                  choose dark if nothing is chosen yet (Hyprland start)
 # The choice is the symlink ~/.local/state/just-os/theme -> /usr/share/just-os/themes/NAME
-# (state, not config). foot, fuzzel, waybar, hyprlock, Hyprland, bash and jos read files
+# (state, not config). foot, fuzzel, waybar, mako, hyprlock, Hyprland, bash and jos read files
 # from it; running terminals, the bar, borders and GTK apps switch at once.
 themes=/usr/share/just-os/themes
 link=${XDG_STATE_HOME:-$HOME/.local/state}/just-os/theme
@@ -26,6 +26,7 @@ ln -sfn "$themes/$new" "$link"
 pkill -$sig -x foot
 # Bar: SIGUSR2 reloads config (the "light" class) and style
 pkill -USR2 -x waybar
+makoctl reload 2>/dev/null # notification colours
 hyprctl eval "dofile('$link/hypr.lua')" >/dev/null 2>&1
 # GTK apps and browsers (through xdg-desktop-portal)
 if [ $new = light ]; then scheme=prefer-light gtk=Adwaita; else scheme=prefer-dark gtk=Adwaita-dark; fi

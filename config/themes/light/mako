@@ -1,0 +1,5 @@
+# Tokyo Night Day notifications (included by config/mako/config)
+background-color=#e1e2e7
+text-color=#3760bf
+border-color=#2e7de9
+progress-color=source #b7c1e3

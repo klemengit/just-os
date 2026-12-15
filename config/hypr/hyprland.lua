@@ -49,10 +49,10 @@ local menu     = "jos-launch"
 -- Or execute your favorite apps at launch like this:
 --
 hl.on("hyprland.start", function ()
-    -- Makes sure the theme link exists: foot, fuzzel and hyprlock include files from it
-    hl.exec_cmd("jos-theme init")
+    -- jos-theme init makes sure the theme link exists: foot, fuzzel, hyprlock and mako
+    -- include files from it (mako at its start, so one after the other)
+    hl.exec_cmd("jos-theme init; exec mako")
     hl.exec_cmd("hypridle")
-    hl.exec_cmd("mako")
     hl.exec_cmd("waybar")
     -- jos-bg keeps the choice as a symlink; fall back to the default picture
     local bg = os.getenv("HOME") .. "/.local/state/just-os/background"

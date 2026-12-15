@@ -1,8 +1,7 @@
 # just-os defaults for mako (replaced by updates). Your lines go in
 # ~/.config/mako/config, below its include line (a later value wins).
-# Other notifications keep mako's own look; only the volume and brightness bar
-# (jos-osd) and the battery warning are set here. Colours stay mako's: a solid
-# box that reads the same on the light and the dark theme.
+# The colours come from the chosen theme (themes/{dark,light}/mako, jos-theme).
+include=~/.local/state/just-os/theme/mako
 
 # The height of the volume and brightness bar above the screen's bottom edge
 # (a margin in its own section does not raise it). Notifications at the top are
@@ -21,7 +20,6 @@ font=JetBrainsMono Nerd Font 11
 text-alignment=center
 # Not kept in the history: a held key would fill it
 history=0
-progress-color=over #7aa2f7
 
 [app-name=jos-battery]
 border-color=#f7768e

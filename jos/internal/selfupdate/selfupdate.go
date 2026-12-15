@@ -168,7 +168,8 @@ func reloads(files string) [][]string {
 	for _, f := range strings.Split(files, "\n") {
 		hypr = hypr || strings.HasPrefix(f, "config/hypr/")
 		bar = bar || strings.HasPrefix(f, "config/waybar/")
-		mako = mako || strings.HasPrefix(f, "config/mako/")
+		mako = mako || strings.HasPrefix(f, "config/mako/") ||
+			strings.HasPrefix(f, "config/themes/") && strings.HasSuffix(f, "/mako")
 	}
 	var out [][]string
 	if hypr {

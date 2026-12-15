@@ -85,6 +85,7 @@ func TestReloads(t *testing.T) {
 		"": "", "README.md\njos/main.go": "",
 		"config/waybar/config.jsonc\nbin/jos-osd":                        "pkill",
 		"config/hypr/hyprland.lua\nconfig/hypr/monitors.lua":             "hyprctl",
+		"config/themes/dark/mako\n":                                      "makoctl",
 		"config/mako/config\nconfig/waybar/style.css\nconfig/hypr/a.lua": "hyprctl pkill makoctl",
 	} {
 		var got []string
