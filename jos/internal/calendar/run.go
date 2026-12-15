@@ -9,8 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// demoNow is the fixed "today" of --demo.
-var demoNow = time.Date(2026, 12, 15, 9, 0, 0, 0, time.Local)
+// demoNow is the fixed instant of --demo: 09:00 in Ljubljana.
+var demoNow = time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC)
 
 // Run starts `jos calendar`. It returns the process exit code.
 func Run(args []string, t0 time.Time) int {
@@ -19,10 +19,22 @@ func Run(args []string, t0 time.Time) int {
 	timing := slices.Contains(args, "--timing") || os.Getenv("JOS_TIMING") != ""
 
 	now := time.Now
+	local := localZone()
+	var clocks []Zone
 	if demo {
 		now = func() time.Time { return demoNow }
+		local = newZone("", "Europe/Ljubljana")
+		if local.Loc == nil {
+			local = Zone{Name: "Local", ID: "Local", Loc: time.UTC}
+		}
+		for _, id := range defaultZones {
+			clocks = append(clocks, newZone(defaultNames[id], id))
+		}
+		clocks = withoutLocal(clocks, local)
+	} else {
+		clocks = loadClocks(local)
 	}
-	m := New(now, t0)
+	m := New(now, t0, local, clocks)
 
 	if once {
 		fmt.Println(m.Render(72, 22))

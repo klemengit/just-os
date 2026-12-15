@@ -136,8 +136,13 @@ extra takes the lines out again. Both are untried on real hardware so far.
 Claude Code knows just-os: a `just-os` skill is installed for it (a link to `/usr/share/just-os/claude/skills/just-os`, refreshed by updates).
 
 The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
-`drives`, `record`, `vpn`, `agents`, `calendar` (click the clock in the bar), plus:
+`drives`, `record`, `vpn`, `agents`, `calendar` (click the clock in the bar; it also shows a world clock, see below), plus:
 
+- `jos calendar`: a month calendar with a world clock beside it. The clocks
+  are the local zone, London, New York, San Francisco and Tokyo; to change
+  them, write `~/.config/just-os/clocks`, one city per line, `Name = Area/City`
+  or just `Area/City` (`#` starts a comment). The file replaces the list, in
+  the order you write it. A zone unknown to the system shows "unknown zone".
 - `jos update`: shows the Arch news, then updates pacman and AUR packages, and
   checks for firmware updates and needed reboots.
 - `jos extras`: lists the optional software and installs or removes it (`/` to

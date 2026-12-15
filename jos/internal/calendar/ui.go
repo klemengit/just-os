@@ -15,25 +15,38 @@ type tickMsg time.Time
 
 // Model is the Bubble Tea model of the calendar.
 type Model struct {
-	now   func() time.Time
-	today time.Time
-	sel   time.Time
-	w, h  int
+	now    func() time.Time
+	local  Zone
+	clocks []Zone
+	at     time.Time // the instant shown by the world clock
+	today  time.Time
+	sel    time.Time
+	w, h   int
 
 	t0         time.Time
 	FirstFrame time.Duration
 }
 
 // New starts on today. now is the clock; tests and --demo pass a fixed one.
-func New(now func() time.Time, t0 time.Time) *Model {
-	td := civil(now())
-	return &Model{now: now, today: td, sel: td, t0: t0, w: 72, h: 22}
+func New(now func() time.Time, t0 time.Time, local Zone, clocks []Zone) *Model {
+	at := now()
+	td := civil(at.In(local.Loc))
+	return &Model{now: now, local: local, clocks: clocks, at: at, today: td, sel: td, t0: t0, w: 72, h: 22}
 }
 
-func (m *Model) Init() tea.Cmd { return tick() }
+// refresh reads the clock: the world clock instant and today's date.
+func (m *Model) refresh() {
+	m.at = m.now()
+	m.today = civil(m.at.In(m.local.Loc))
+}
 
-func tick() tea.Cmd {
-	return tea.Tick(30*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
+func (m *Model) Init() tea.Cmd { return m.tick() }
+
+// tick fires just after the next full minute, when the clocks change.
+func (m *Model) tick() tea.Cmd {
+	n := m.now()
+	d := n.Truncate(time.Minute).Add(time.Minute).Sub(n) + 50*time.Millisecond
+	return tea.Tick(d, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -43,8 +56,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		// Keeps "today" right when the popup stays open past midnight.
 		// The selected day stays where the user put it.
-		m.today = civil(m.now())
-		return m, tick()
+		m.refresh()
+		return m, m.tick()
 	case tea.KeyPressMsg:
 		return m.key(msg.String())
 	}
@@ -72,7 +85,7 @@ func (m *Model) key(s string) (tea.Model, tea.Cmd) {
 	case "P", "shift+p", "shift+pgup", "shift+left", "shift+h":
 		m.sel = addYears(m.sel, -1)
 	case "t":
-		m.today = civil(m.now())
+		m.refresh()
 		m.sel = m.today
 	}
 	return m, nil
@@ -100,23 +113,20 @@ func onAccent() col {
 	return lipgloss.Color("#1a1b26")
 }
 
-// day draws one day cell. big cells are 4 wide (" 15 "), small ones 2 (+1 gap by the caller).
-func (m *Model) day(d time.Time, month time.Month, big bool) string {
-	s := fmt.Sprintf("%2d", d.Day())
-	if big {
-		s = " " + s + " "
-	}
-	wk := d.Weekday() == time.Saturday || d.Weekday() == time.Sunday
+// day draws one day cell, 4 wide (" 15 ").
+func (m *Model) day(d time.Time, month time.Month) string {
+	s := fmt.Sprintf(" %2d ", d.Day())
 	fg, bg, bold := col(style.Fg), col(nil), false
+	weekend := d.Weekday() == time.Saturday || d.Weekday() == time.Sunday
 	switch {
 	case d.Month() != month:
 		fg = style.Dim
-	case wk:
+	case weekend:
 		fg = style.Muted
 	}
 	if d.Equal(m.sel) && d.Month() == month {
 		bg, bold = style.Sel, true
-		if fg == col(style.Muted) {
+		if weekend {
 			fg = style.Fg
 		}
 	}
@@ -128,57 +138,81 @@ func (m *Model) day(d time.Time, month time.Month, big bool) string {
 
 var dayNames = [7]string{"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"}
 
-// monthBlock draws one month: title, day names and the weeks, every line
-// the same width (32 cells when big, 23 when small). It has 8 lines.
-func (m *Model) monthBlock(first time.Time, big bool) []string {
-	y, mo := first.Year(), first.Month()
-	cw, wkw := 3, 3
-	if big {
-		cw, wkw = 4, 4
-	}
-	width := wkw + 7*cw - 1
-	if big {
-		width = wkw + 7*cw
-	}
-	title := fmt.Sprintf("%s %d", mo, y)
-	tc, bold := col(style.Muted), false
-	if big {
-		tc, bold = style.Fg, true
-	}
-	lines := []string{style.Fit(style.Text(title, tc, nil, bold), width)}
+const colW = 34 // width of the month column
 
-	hdr := style.Text(fmt.Sprintf("%-*s", wkw, "Wk"), style.Dim, nil, false)
+// monthBlock draws the month of first: title, day names and six week rows (8 lines).
+func (m *Model) monthBlock(first time.Time) []string {
+	y, mo := first.Year(), first.Month()
+	lines := []string{style.Text(fmt.Sprintf("%s %d", mo, y), style.Fg, nil, true)}
+	hdr := style.Text("Wk  ", style.Dim, nil, false)
 	for i, n := range dayNames {
 		c := col(style.Muted)
 		if i < 5 {
 			c = style.Fg
 		}
-		if big {
-			hdr += style.Text(" "+n+" ", c, nil, false)
-		} else {
-			hdr += style.Text(n, c, nil, false)
-			if i < 6 {
-				hdr += " "
-			}
-		}
+		hdr += style.Text(" "+n+" ", c, nil, false)
 	}
-	lines = append(lines, style.Fit(hdr, width))
-
+	lines = append(lines, hdr)
 	weeks := monthGrid(y, mo)
 	for r := 0; r < 6; r++ {
 		if r >= len(weeks) {
-			lines = append(lines, strings.Repeat(" ", width))
+			lines = append(lines, "")
 			continue
 		}
-		wk := weeks[r]
-		row := style.Text(fmt.Sprintf("%-*d", wkw, wk.Num), style.Dim, nil, false)
-		for i, d := range wk.Days {
-			row += m.day(d, mo, big)
-			if !big && i < 6 {
-				row += " "
+		row := style.Text(fmt.Sprintf("%-4d", weeks[r].Num), style.Dim, nil, false)
+		for _, d := range weeks[r].Days {
+			row += m.day(d, mo)
+		}
+		lines = append(lines, row)
+	}
+	return lines
+}
+
+// clockPanel draws the world clock in at most w cells, one row per zone.
+func (m *Model) clockPanel(w, maxRows int) []string {
+	rows := clockRows(m.local, m.clocks, m.at)
+	if len(rows) > maxRows {
+		rows = rows[:maxRows]
+	}
+	nameW, diffW, dayW := 0, 0, 0
+	for _, r := range rows {
+		nameW = max(nameW, lipgloss.Width(r.Name))
+		diffW = max(diffW, len(r.Diff))
+		dayW = max(dayW, len(r.Day))
+	}
+	rest := 1 + 5
+	if diffW > 0 {
+		rest += 1 + diffW
+	}
+	if dayW > 0 {
+		rest += 1 + dayW
+	}
+	nameW = max(1, min(nameW, w-rest))
+	lines := []string{style.Rule("world clock", "", w)}
+	for _, r := range rows {
+		bg, bold := col(nil), false
+		nc := col(style.Fg)
+		if r.Local {
+			bg, bold, nc = style.Sel, true, style.Blue
+		}
+		t := func(s string, c col, b bool) string { return style.Text(s, c, bg, b) }
+		name := style.Fit(t(r.Name, nc, bold), nameW)
+		var line string
+		if r.Unknown {
+			line = name + t(" unknown zone", style.Dim, false)
+		} else {
+			line = name + t(" "+r.Time, style.Fg, bold)
+			if diffW > 0 {
+				line += t(fmt.Sprintf(" %*s", diffW, r.Diff), style.Muted, false)
+			}
+			if dayW > 0 {
+				line += t(" "+r.Day, style.Yellow, false)
 			}
 		}
-		lines = append(lines, style.Fit(row, width))
+		if r.Local {
+			line += t(strings.Repeat(" ", max(0, w-lipgloss.Width(line))), style.Fg, false)
+		}
+		lines = append(lines, style.Fit(line, w))
 	}
 	return lines
 }
@@ -189,34 +223,37 @@ func (m *Model) render(termW, termH int) string {
 		return "terminal too small"
 	}
 	iw := bw - 4
-	avail := bh - 4 // lines above the status and help rows
+	avail := bh - 4 // lines above the blank row and the help row
 	first := ymd(m.sel.Year(), m.sel.Month(), 1)
 
-	// Left column: the main month and the selected day below it.
-	const colW, smallW, gap = 34, 23, 3
-	pad := func(l string) string { return style.Fit(l, colW) }
+	// Left column: the month and the selected day below it.
 	var main []string
-	for _, l := range m.monthBlock(first, true) {
-		main = append(main, pad(l))
+	for _, l := range m.monthBlock(first) {
+		main = append(main, style.Fit(l, colW))
 	}
-	main = append(main, pad(""))
+	main = append(main, style.Fit("", colW))
 	for _, l := range m.selected(colW) {
-		main = append(main, pad(l))
+		main = append(main, style.Fit(l, colW))
 	}
 	block := main
-	// Previous and next month beside it, when width and height allow.
-	if iw >= colW+gap+smallW && avail >= 17 {
-		prev := m.monthBlock(addMonths(first, -1), false)
-		next := m.monthBlock(addMonths(first, 1), false)
-		side := append(append(prev, strings.Repeat(" ", smallW)), next...)
+	const gap = 3
+	nclk := len(m.clocks) + 1
+	switch {
+	case iw >= colW+gap+30:
+		panel := m.clockPanel(min(iw-colW-gap, 40), max(1, avail-1))
 		block = nil
-		for i := range side {
-			l := strings.Repeat(" ", colW)
+		for i := 0; i < max(len(main), len(panel)); i++ {
+			l, r := strings.Repeat(" ", colW), ""
 			if i < len(main) {
 				l = main[i]
 			}
-			block = append(block, l+strings.Repeat(" ", gap)+side[i])
+			if i < len(panel) {
+				r = panel[i]
+			}
+			block = append(block, l+strings.Repeat(" ", gap)+r)
 		}
+	case avail >= len(main)+1+1+nclk && iw >= 30:
+		block = append(append(main, ""), m.clockPanel(min(iw, colW), nclk)...)
 	}
 	bwid := 0
 	for _, l := range block {
@@ -224,10 +261,12 @@ func (m *Model) render(termW, termH int) string {
 	}
 	left := strings.Repeat(" ", max(0, (iw-bwid)/2))
 	var lines []string
+	for i := 0; i < max(0, (avail-len(block))/2); i++ {
+		lines = append(lines, "")
+	}
 	for _, l := range block {
 		lines = append(lines, left+l)
 	}
-
 	for len(lines) < avail {
 		lines = append(lines, "")
 	}

@@ -1,6 +1,8 @@
 package calendar
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +137,7 @@ func TestDaylightSaving(t *testing.T) {
 
 func TestKeysAndMidnight(t *testing.T) {
 	cur := time.Date(2026, 12, 31, 23, 59, 0, 0, time.Local)
-	m := New(func() time.Time { return cur }, time.Now())
+	m := New(func() time.Time { return cur }, time.Now(), Zone{Name: "Local", ID: "Local", Loc: time.Local}, nil)
 	m.key("n")
 	if !m.sel.Equal(ymd(2027, 1, 31)) {
 		t.Errorf("n: %v", m.sel)
@@ -165,10 +167,114 @@ func TestKeysAndMidnight(t *testing.T) {
 	}
 }
 
+func zone(t *testing.T, id string) Zone {
+	z := newZone("", id)
+	if z.Loc == nil {
+		t.Skip("no tzdata for " + id)
+	}
+	return z
+}
+
+func TestDiffs(t *testing.T) {
+	lj := zone(t, "Europe/Ljubljana")
+	now := time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC) // 09:00 in Ljubljana
+	for _, c := range []struct{ id, diff, tm, day string }{
+		{"Europe/London", "-1 h", "08:00", ""},
+		{"America/New_York", "-6 h", "03:00", ""},
+		{"America/Los_Angeles", "-9 h", "00:00", ""},
+		{"Asia/Tokyo", "+8 h", "17:00", ""},
+		{"Asia/Kolkata", "+4:30 h", "13:30", ""},
+		{"Asia/Kathmandu", "+4:45 h", "13:45", ""},
+	} {
+		r := clockRow(zone(t, c.id), lj, now, false)
+		if r.Diff != c.diff || r.Time != c.tm || r.Day != c.day {
+			t.Errorf("%s: %+v", c.id, r)
+		}
+	}
+	if r := clockRow(lj, lj, now, true); r.Diff != "" || r.Day != "" || r.Time != "09:00" {
+		t.Errorf("local row: %+v", r)
+	}
+}
+
+func TestDiffAcrossDST(t *testing.T) {
+	lj, ny := zone(t, "Europe/Ljubljana"), zone(t, "America/New_York")
+	// New York changed on 8 Mar 2026, Ljubljana on 29 Mar: three weeks with -5 h.
+	if r := clockRow(ny, lj, time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC), false); r.Diff != "-5 h" {
+		t.Errorf("15 Mar: %q", r.Diff)
+	}
+	if r := clockRow(ny, lj, time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC), false); r.Diff != "-6 h" {
+		t.Errorf("15 Apr: %q", r.Diff)
+	}
+}
+
+func TestTomorrowYesterday(t *testing.T) {
+	lj := zone(t, "Europe/Ljubljana")
+	now := time.Date(2026, 12, 15, 22, 30, 0, 0, time.UTC) // 23:30 in Ljubljana
+	if r := clockRow(zone(t, "Asia/Tokyo"), lj, now, false); r.Day != "tomorrow" || r.Time != "07:30" {
+		t.Errorf("Tokyo: %+v", r)
+	}
+	now = time.Date(2026, 12, 15, 0, 30, 0, 0, time.UTC) // 01:30 in Ljubljana
+	if r := clockRow(zone(t, "America/Los_Angeles"), lj, now, false); r.Day != "yesterday" {
+		t.Errorf("San Francisco: %+v", r)
+	}
+	if r := clockRow(zone(t, "Europe/London"), lj, now, false); r.Day != "" {
+		t.Errorf("London: %+v", r)
+	}
+}
+
+func TestParseClocks(t *testing.T) {
+	zs := parseClocks("# my clocks\n\nHome = Europe/Ljubljana  # comment\nAsia/Tokyo\r\nBad\x1b[31m = Nowhere/Land\nLA = America/Los_Angeles\n = Europe/Paris\nAmerica/Port_of_Spain\n")
+	var names []string
+	for _, z := range zs {
+		names = append(names, z.Name)
+	}
+	want := []string{"Home", "Tokyo", "Bad[31m", "LA", "Paris", "Port of Spain"}
+	if strings.Join(names, "|") != strings.Join(want, "|") {
+		t.Fatalf("names %q, want %q", names, want)
+	}
+	if zs[2].Loc != nil {
+		t.Error("unknown zone should have no location")
+	}
+	r := clockRow(zs[2], Zone{Loc: time.UTC}, time.Now(), false)
+	if !r.Unknown {
+		t.Error("row of unknown zone is not marked")
+	}
+}
+
+func TestClocksFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	lj := zone(t, "Europe/Ljubljana")
+	if zs := loadClocks(lj); len(zs) != 4 || zs[2].Name != "Tokyo" && zs[3].Name != "Tokyo" {
+		t.Errorf("defaults: %+v", zs)
+	}
+	os.MkdirAll(filepath.Join(dir, "just-os"), 0o755)
+	os.WriteFile(filepath.Join(dir, "just-os", "clocks"), []byte("Sydney = Australia/Sydney\nEurope/Ljubljana\nBerlin = Europe/Berlin\n"), 0o644)
+	zs := loadClocks(lj)
+	if len(zs) != 2 || zs[0].Name != "Sydney" || zs[1].Name != "Berlin" {
+		t.Errorf("file replaces defaults, local zone dropped: %+v", zs)
+	}
+	// Default London is dropped when it is the local zone.
+	os.Remove(filepath.Join(dir, "just-os", "clocks"))
+	if zs := loadClocks(zone(t, "Europe/London")); len(zs) != 3 {
+		t.Errorf("London local: %d clocks", len(zs))
+	}
+}
+
+func demoModel(t *testing.T, zs ...string) *Model {
+	lj := zone(t, "Europe/Ljubljana")
+	var clocks []Zone
+	for _, id := range zs {
+		clocks = append(clocks, newZone(defaultNames[id], id))
+	}
+	return New(func() time.Time { return time.Date(2026, 12, 15, 8, 0, 0, 0, time.UTC) }, time.Now(), lj, clocks)
+}
+
 func TestRenderFits(t *testing.T) {
-	now := func() time.Time { return time.Date(2026, 12, 15, 9, 0, 0, 0, time.Local) }
-	for _, sz := range [][2]int{{90, 24}, {72, 22}, {40, 16}} {
-		m := New(now, time.Now())
+	long := newZone("A very long name with\x07 bell and more", "Asia/Kathmandu")
+	for _, sz := range [][2]int{{90, 24}, {72, 22}, {40, 16}, {50, 30}} {
+		m := demoModel(t, defaultZones...)
+		m.clocks = append(m.clocks, long, newZone("Nope", "Not/Real"))
 		for _, sel := range []time.Time{ymd(2026, 12, 15), ymd(2026, 2, 14), ymd(2025, 3, 31), ymd(2027, 2, 1)} {
 			m.sel = sel
 			out := m.Render(sz[0], sz[1])
@@ -184,14 +290,19 @@ func TestRenderFits(t *testing.T) {
 			if !strings.Contains(out, sel.Format("January 2006")) {
 				t.Errorf("%dx%d: month title missing", sz[0], sz[1])
 			}
+			if strings.Contains(out, "\x07") {
+				t.Error("control character in output")
+			}
 		}
 	}
-	// Wide enough: neighbours show; narrow: only the main month.
-	m := New(now, time.Now())
-	if wide := m.Render(90, 24); !strings.Contains(wide, "November 2026") || !strings.Contains(wide, "January 2027") {
-		t.Error("90x24 should show the neighbouring months")
+	m := demoModel(t, defaultZones...)
+	if wide := m.Render(72, 22); !strings.Contains(wide, "Tokyo") || !strings.Contains(wide, "17:00") {
+		t.Error("72x22 should show the world clock beside the month")
 	}
-	if narrow := m.Render(40, 16); strings.Contains(narrow, "November 2026") {
-		t.Error("40x16 should show only the main month")
+	if below := m.Render(50, 30); !strings.Contains(below, "Tokyo") {
+		t.Error("50x30 should show the clock below the month")
+	}
+	if small := m.Render(40, 16); strings.Contains(small, "Tokyo") {
+		t.Error("40x16 should show only the month")
 	}
 }
