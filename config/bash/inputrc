@@ -3,6 +3,8 @@ set input-meta on
 set output-meta on
 set convert-meta off
 set completion-ignore-case on
+# No beep when there is nothing left to delete or complete
+set bell-style none
 set completion-prefix-display-length 2
 set show-all-if-ambiguous on
 set show-all-if-unmodified on
