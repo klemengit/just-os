@@ -7,6 +7,8 @@
 # The package lists are synced into a database of its own with no installed
 # packages, so every dependency is downloaded, as pacstrap needs them.
 #
+# On an offline ISO (/opt/jos-offline, see make-iso --offline) it does
+# nothing: every package is on the stick.
 # Skipped with less than 6 GiB of free RAM or too little room in the live
 # system's writable layer (cow_spacesize); then jos-install downloads as
 # before, and also after a failed download. Running it again while it runs,
@@ -20,6 +22,8 @@ cache=/var/cache/pacman/pkg
 min_mem=$((6 << 30))
 
 [ "$(id -u)" = 0 ] || { echo "jos-prefetch: run as root" >&2; exit 1; }
+. "$src/install/lib.sh"
+offline_dir >/dev/null && exit 0
 mkdir -p "$dir"
 exec 9>>"$dir/lock"
 flock -n 9 || exit 0
@@ -43,7 +47,6 @@ systemctl start pacman-init.service 2>/dev/null
 systemctl stop reflector.service 2>/dev/null
 sh "$src/install/05-mirrors.sh" || end failed "could not set the mirrors"
 
-. "$src/install/lib.sh"
 mapfile -t pkgs < <({ install_packages "$src"; step_packages "$src"; } | sort -u)
 db=$dir/db
 rm -rf "$db"

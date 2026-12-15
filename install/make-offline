@@ -1,0 +1,163 @@
+#!/bin/sh
+# Make the offline package folder: every official package the install of any
+# machine may need, with its signature, and the matching core.db and extra.db,
+# all in ONE folder that works as a pacman mirror (Server = file:///...):
+#   sh install/make-offline [FOLDER]     (not as root; default out/offline)
+# make-iso --offline puts the folder on the ISO (and runs this first).
+#
+# The packages are the ones the official repos have today, downloaded
+# unchanged (no repo-add, no re-signing): pacman checks the signatures on the
+# new machine exactly as with a normal mirror. The set is the complete
+# dependency closure, as on an empty system, of
+#   - offline_packages (install/lib.sh): the base system, both CPU microcodes,
+#     every video driver variant, config/packages and every package a step
+#     installs, also those a step names in a variable (35-nvidia.sh declares
+#     them with "# jos-offline-packages:"), and
+#   - the runtime dependencies of the packages in dist/ (make-dist: the AUR
+#     packages of config/packages-aur and limine-snapper-sync).
+# The packages already in FOLDER and in the system's package cache
+# (JOS_OFFLINE_CACHE, default /var/cache/pacman/pkg, only read) are not
+# downloaded again; files of FOLDER that are not in the set any more are removed.
+# The sync databases are downloaded with pacman itself (own database folder,
+# own keyring copy, fakeroot), so the real system is not touched, and their file
+# dates stay those of the mirror: pacman -Syu on the installed system then
+# fetches newer databases as usual.
+# JOS_OFFLINE_SERVER (a pacman Server line, default Arch's geo mirror) and
+# JOS_DIST (dist/) change where things come from; JOS_OFFLINE_NO_DIST=1 skips
+# the check that dist/ is complete.
+set -eu
+src=$(cd "$(dirname "$0")/.." && pwd)
+out=${1:-${JOS_OFFLINE_OUT:-$src/out/offline}}
+dist=${JOS_DIST:-$src/dist}
+cache=${JOS_OFFLINE_CACHE:-/var/cache/pacman/pkg}
+server=${JOS_OFFLINE_SERVER:-https://geo.mirror.pkgbuild.com/\$repo/os/\$arch}
+die() { printf 'make-offline: %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" != 0 ] || die "run it as your own user, not root (it downloads into a private pacman folder)"
+for c in pacman fakeroot bsdtar sha256sum awk; do
+    command -v "$c" >/dev/null || die "$c is not installed"
+done
+. "$src/install/lib.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# ---- the names -----------------------------------------------------------------
+echo "==> Package names"
+offline_packages "$src" > "$tmp/names"
+if [ -z "${JOS_OFFLINE_NO_DIST:-}" ]; then
+    [ -f "$dist/MANIFEST" ] || die "no dist/MANIFEST: run sh install/make-dist first"
+    for n in limine-snapper-sync $(sed 's/#.*//' "$src/config/packages-aur"); do
+        awk -v n="$n" '$3 == n {f = 1} END {exit !f}' "$dist/MANIFEST" ||
+            die "dist/ has no $n: run sh install/make-dist first (the offline install needs it ready-made)"
+    done
+fi
+# runtime dependencies of the ready-made packages (names only, versions cut off)
+if [ -f "$dist/MANIFEST" ]; then
+    awk '$3 != "jos" {print $2}' "$dist/MANIFEST" | while read -r f; do
+        bsdtar -xOf "$dist/$f" .PKGINFO | sed -n 's/^depend = \([^<>=]*\).*/\1/p'
+    done >> "$tmp/names"
+fi
+sort -u -o "$tmp/names" "$tmp/names"
+echo "$(wc -l < "$tmp/names") names"
+
+# ---- a private pacman ----------------------------------------------------------
+# pacman -S wants to be root; fakeroot makes it think so. Its own database
+# folder and a copy of the system's keyring (the public keys only) keep the
+# real system as it is.
+mkdir -p "$tmp/db" "$tmp/gpg" "$out"
+for f in pubring.gpg trustdb.gpg gpg.conf; do
+    [ -f "/etc/pacman.d/gnupg/$f" ] && cp "/etc/pacman.d/gnupg/$f" "$tmp/gpg/"
+done
+[ -f "$tmp/gpg/pubring.gpg" ] || die "cannot read the pacman keyring in /etc/pacman.d/gnupg"
+chmod 700 "$tmp/gpg"
+cat > "$tmp/pacman.conf" <<CONF
+[options]
+DBPath = $tmp/db
+CacheDir = $out
+GPGDir = $tmp/gpg
+LogFile = $tmp/pacman.log
+Architecture = x86_64
+ParallelDownloads = 5
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+[core]
+Server = $server
+[extra]
+Server = $server
+CONF
+pac() { fakeroot pacman --config "$tmp/pacman.conf" --noprogressbar "$@"; }
+
+echo "==> Package databases"
+pac -Sy
+# name, file, checksum and signature (base64, as the database has it) of every package
+for r in core extra; do
+    bsdtar -xOf "$tmp/db/sync/$r.db" --include '*/desc'
+done | awk '
+    function flush() { if (name != "") print name "\t" file "\t" sha "\t" pgp; name = file = sha = pgp = "" }
+    /^%FILENAME%$/ { flush(); key = "file"; next }
+    /^%NAME%$/ { key = "name"; next }
+    /^%SHA256SUM%$/ { key = "sha"; next }
+    /^%PGPSIG%$/ { key = "pgp"; next }
+    /^%/ { key = ""; next }
+    /^$/ { key = ""; next }
+    key == "file" { file = $0 } key == "name" { name = $0 } key == "sha" { sha = $0 } key == "pgp" { pgp = $0 }
+    END { flush() }' > "$tmp/db.tsv"
+[ -s "$tmp/db.tsv" ] || die "could not read the package databases"
+
+echo "==> Working out the dependencies (as on an empty system)"
+# shellcheck disable=SC2046
+pac -Sp --noconfirm --print-format '%n' $(cat "$tmp/names") > "$tmp/closure" ||
+    die "pacman could not resolve the packages above (renamed or removed in the repos?)"
+sort -u -o "$tmp/closure" "$tmp/closure"
+# the file and checksum of each package of the closure
+awk -F'\t' 'NR == FNR {c[$1] = 1; next} $1 in c {print}' "$tmp/closure" "$tmp/db.tsv" > "$tmp/need.tsv"
+n=$(wc -l < "$tmp/need.tsv")
+[ "$n" = "$(wc -l < "$tmp/closure")" ] || die "the closure has $(wc -l < "$tmp/closure") packages, the databases name $n of them"
+
+# ---- the files -----------------------------------------------------------------
+sha_ok() { # FILE SHA
+    [ -f "$1" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]
+}
+# The databases carry each package's signature, and pacman checks that one;
+# the .sig file next to the package must be the same signature.
+sig_ok() { # FILE.sig BASE64
+    [ -s "$1" ] && [ "$(base64 -w0 < "$1")" = "$2" ]
+}
+echo "==> Using what is here and in $cache"
+reused=0
+while IFS='	' read -r _ file sha pgp; do
+    sha_ok "$out/$file" "$sha" && sig_ok "$out/$file.sig" "$pgp" && continue
+    rm -f "$out/$file" "$out/$file.sig" # damaged or half downloaded: fetch it again
+    if sig_ok "$cache/$file.sig" "$pgp" && sha_ok "$cache/$file" "$sha"; then
+        cp -p "$cache/$file" "$cache/$file.sig" "$out/"
+        reused=$((reused + 1))
+    fi
+done < "$tmp/need.tsv"
+echo "$reused copied from the system's package cache"
+
+# pacman downloads what is still missing and checks every package's signature
+# against the keyring (the ones already here too), so a bad file stops here.
+echo "==> Downloading what is missing and checking the signatures"
+# shellcheck disable=SC2046
+pac --cachedir "$out" -Sw --noconfirm $(cat "$tmp/closure")
+rm -rf "$out"/download-*
+
+# every file is there, whole, with its signature
+bad=0
+while IFS='	' read -r name file sha pgp; do
+    sha_ok "$out/$file" "$sha" && sig_ok "$out/$file.sig" "$pgp" && continue
+    printf 'make-offline: %s is missing, damaged or has no signature (%s)\n' "$name" "$file" >&2
+    bad=1
+done < "$tmp/need.tsv"
+[ "$bad" = 0 ] || die "see above"
+
+# ---- tidy up -------------------------------------------------------------------
+awk -F'\t' '{print $2; print $2 ".sig"}' "$tmp/need.tsv" | sort > "$tmp/keep"
+(cd "$out" && ls -1 | grep -v -x -e core.db -e extra.db | sort) > "$tmp/have"
+comm -13 "$tmp/keep" "$tmp/have" | while read -r f; do rm -rf "${out:?}/$f"; done
+# the databases keep the mirror's file date: pacman compares it at the next -Sy
+cp -p "$tmp/db/sync/core.db" "$tmp/db/sync/extra.db" "$out/"
+
+size=$(du -sb "$out" | cut -f1)
+echo "==> $out: $n packages, $((size / 1000000)) MB"
