@@ -890,6 +890,9 @@ func (m *Model) laptop() int {
 }
 
 func (m *Model) mirroring() bool {
+	if m.be.MirrorActive() {
+		return true
+	}
 	for _, x := range m.live {
 		if x.Enabled && x.MirrorOf != "" {
 			return true
@@ -909,47 +912,50 @@ func (m *Model) quickMirror() tea.Cmd {
 		return nil
 	}
 	be := m.be
-	if m.mirroring() {
-		m.busy = "Stopping the mirror…"
+	// jos-mirror (wl-mirror) is toggled by the script itself. Hyprland's own
+	// mirror, set in the advanced settings, is switched off here instead.
+	native := false
+	for _, x := range m.live {
+		native = native || (x.Enabled && x.MirrorOf != "")
+	}
+	if be.MirrorActive() || !native {
+		if !be.MirrorActive() && !m.live[l].Enabled {
+			m.say("The laptop screen is off; switch it on first (o)")
+			return nil
+		}
+		on := !be.MirrorActive()
+		if on {
+			m.busy = "Mirroring…"
+		} else {
+			m.busy = "Stopping the mirror…"
+		}
 		return func() tea.Msg {
-			// The saved layout comes back; if it mirrors too, extend directly.
-			if err := be.Reload(); err != nil {
+			if err := be.Mirror(); err != nil {
 				return quickMsg{err: err}
 			}
-			time.Sleep(300 * time.Millisecond)
-			got, err := be.Monitors()
-			if err == nil {
-				for _, x := range got {
-					if x.Enabled && x.MirrorOf != "" {
-						err = be.Live(unmirrored(got))
-						break
-					}
-				}
+			if on {
+				return quickMsg{msg: "Mirror on"}
 			}
-			return quickMsg{msg: "Mirror off", err: err}
+			return quickMsg{msg: "Mirror off"}
 		}
 	}
-	if !m.live[l].Enabled {
-		m.say("The laptop screen is off; switch it on first (o)")
-		return nil
-	}
-	var change []Monitor
-	for _, x := range m.live {
-		if !x.Internal() && x.Enabled {
-			x.MirrorOf = m.live[l].Desc
-			change = append(change, x)
-		}
-	}
-	if len(change) == 0 {
-		m.say("No external monitor is on")
-		return nil
-	}
-	m.busy = "Mirroring…"
+	m.busy = "Stopping the mirror…"
 	return func() tea.Msg {
-		if err := be.Live(change); err != nil {
+		// The saved layout comes back; if it mirrors too, extend directly.
+		if err := be.Reload(); err != nil {
 			return quickMsg{err: err}
 		}
-		return quickMsg{msg: "Mirroring the laptop · m again to stop · not saved"}
+		time.Sleep(300 * time.Millisecond)
+		got, err := be.Monitors()
+		if err == nil {
+			for _, x := range got {
+				if x.Enabled && x.MirrorOf != "" {
+					err = be.Live(unmirrored(got))
+					break
+				}
+			}
+		}
+		return quickMsg{msg: "Mirror off", err: err}
 	}
 }
 

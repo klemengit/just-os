@@ -69,7 +69,7 @@ Flags: `--demo`, `--once` (`--size=WxH`, default 72x22), `--timing`.
 | j / k | setting row |
 | h / l (H / L) | change value (small steps) |
 | Enter | apply, save for this desk; y keeps, n or 10 s undoes |
-| m | mirror the laptop on the external monitors with wl-mirror, for now (not saved; no black screen; their workspaces move to the laptop and come back on off) |
+| m | mirror the laptop on the external monitors (jos-mirror, wl-mirror), for now, not saved; also stops a mirror set in advanced |
 | o | laptop screen off / on, for now (not saved; 10 s undo when off) |
 | a | advanced: rotation, mirror a monitor, edge offset, exact x / y, default workspace |
 | r | read the monitors from Hyprland again |

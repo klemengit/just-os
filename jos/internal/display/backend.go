@@ -24,6 +24,10 @@ type Backend interface {
 	// Live sets these monitors right now, without saving anything.
 	Live(ms []Monitor) error
 	MoveWorkspace(ws int, desc string) error
+	// Mirror runs jos-mirror (wl-mirror copy of the laptop screen; it toggles).
+	Mirror() error
+	// MirrorActive: the jos-mirror state file exists.
+	MirrorActive() bool
 	Raise() error                      // focus our own window again after a monitor change
 	Brightness(m Monitor) (int, error) // slow for external monitors
 	SetBrightness(m Monitor, pct int) error
@@ -85,6 +89,32 @@ func (h *Hypr) Reload() error {
 			first, _, _ := strings.Cut(msg, "\n")
 			return fmt.Errorf("hyprland config error: %s", first)
 		}
+	}
+	return nil
+}
+
+// mirrorState is the file jos-mirror keeps while its mirror is on.
+func mirrorState() string {
+	d := os.Getenv("XDG_RUNTIME_DIR")
+	if d == "" {
+		d = "/tmp"
+	}
+	return filepath.Join(d, "jos-mirror")
+}
+
+func (h *Hypr) MirrorActive() bool {
+	_, err := os.Stat(mirrorState())
+	return err == nil
+}
+
+func (h *Hypr) Mirror() error {
+	out, err := exec.Command("jos-mirror").CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return errors.New(msg)
 	}
 	return nil
 }

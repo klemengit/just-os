@@ -731,3 +731,32 @@ func TestRaiseSteps(t *testing.T) {
 		t.Fatalf("no window: %v", got)
 	}
 }
+
+// m uses jos-mirror unless a monitor mirrors natively (and jos-mirror is off).
+func TestQuickMirror(t *testing.T) {
+	lap := mon("eDP-1", 1920, 1080, 1.2, 0, 1080)
+	ext := mon("HDMI-A-1", 1920, 1080, 1, 780, 0)
+	nat := ext
+	nat.MirrorOf = lap.Desc
+	run := func(be *Demo, ms []Monitor) tea.Msg {
+		m := New(be, ms, time.Now())
+		cmd := m.quickMirror()
+		if cmd == nil {
+			t.Fatal("no command")
+		}
+		return cmd()
+	}
+	be := NewDemo()
+	be.mirror = true // state file present: jos-mirror turns it off
+	if msg := run(be, []Monitor{lap, ext}).(quickMsg); be.mirrorCalls != 1 || be.mirror || msg.msg != "Mirror off" {
+		t.Fatalf("state file: calls %d, mirror %v, %+v", be.mirrorCalls, be.mirror, msg)
+	}
+	be = NewDemo() // native mirror, no state file: old path
+	if msg := run(be, []Monitor{lap, nat}).(quickMsg); be.mirrorCalls != 0 || msg.msg != "Mirror off" {
+		t.Fatalf("native: calls %d, %+v", be.mirrorCalls, msg)
+	}
+	be = NewDemo() // neither: jos-mirror turns it on
+	if msg := run(be, []Monitor{lap, ext}).(quickMsg); be.mirrorCalls != 1 || !be.mirror || msg.msg != "Mirror on" {
+		t.Fatalf("neither: calls %d, mirror %v, %+v", be.mirrorCalls, be.mirror, msg)
+	}
+}

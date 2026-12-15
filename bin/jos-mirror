@@ -6,7 +6,7 @@
 # workspaces cannot hide the mirror. What was where is saved in
 # $XDG_RUNTIME_DIR/jos-mirror. Mirror off: wl-mirror is closed and the workspaces
 # and the focus go back as saved. While that file exists, monitors.lua keeps the
-# default-workspace pins of jos display off.
+# default-workspace pins of jos display off. Hyprland drops the file when it starts.
 say() { command -v notify-send >/dev/null && notify-send -t 3000 "$1"; echo "$1"; }
 pattern='wl-mirror .*--title jos-mirror'
 state="${XDG_RUNTIME_DIR:-/tmp}/jos-mirror"

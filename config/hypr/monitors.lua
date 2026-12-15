@@ -130,6 +130,9 @@ if ok and type(sets) == "table" then
 
   sync(false)
   jos_sync_pins = sync -- jos-mirror calls it on mirror off to turn the pins on again
+  -- A fresh Hyprland start (not a reload) forgets a mirror left over from a
+  -- crash: the state file survives in XDG_RUNTIME_DIR but wl-mirror is gone.
+  hl.on("hyprland.start", function() os.remove(mirror_state); sync(false) end)
   -- Hotplug doesn't re-run this file; re-check once the new set has settled.
   local function later() hl.timer(function() sync(true) end, { timeout = 500, type = "oneshot" }) end
   hl.on("monitor.added", later)

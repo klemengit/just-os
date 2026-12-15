@@ -8,10 +8,12 @@ import (
 
 // Demo is a fake in-memory backend: it never touches the system.
 type Demo struct {
-	mu    sync.Mutex
-	base  []Monitor // what Hyprland would show with no saved layout
-	mons  []Monitor
-	files map[string][]byte
+	mu          sync.Mutex
+	base        []Monitor // what Hyprland would show with no saved layout
+	mons        []Monitor
+	files       map[string][]byte
+	mirror      bool // fake jos-mirror state
+	mirrorCalls int
 }
 
 func demoModes(list ...string) []Mode {
@@ -85,7 +87,21 @@ func (d *Demo) Live(ms []Monitor) error {
 }
 
 func (d *Demo) MoveWorkspace(ws int, desc string) error { return nil }
-func (d *Demo) Raise() error                            { return nil }
+func (d *Demo) Mirror() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.mirror = !d.mirror
+	d.mirrorCalls++
+	return nil
+}
+
+func (d *Demo) MirrorActive() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.mirror
+}
+
+func (d *Demo) Raise() error { return nil }
 
 func (d *Demo) Brightness(m Monitor) (int, error) {
 	switch m.Name {
