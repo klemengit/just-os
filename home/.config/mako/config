@@ -1,0 +1,2 @@
+# Your mako settings. The just-os defaults are included first; lines below win.
+include=/usr/share/just-os/mako/config

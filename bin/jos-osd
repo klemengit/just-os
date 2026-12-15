@@ -1,0 +1,61 @@
+#!/bin/sh
+# jos-osd: change the volume, the microphone or the screen brightness and show
+# the new value as a small bar (a mako notification that replaces the last one).
+#   jos-osd volume up|down|mute      jos-osd mic mute      jos-osd brightness up|down
+# Same steps as the keys always had (5 %, volume at most 100 %, brightness
+# curve -e4 and never fully off -n2). The value is changed first; without
+# mako (or without a backlight) the key still works and nothing is shown.
+sink=@DEFAULT_AUDIO_SINK@
+src=@DEFAULT_AUDIO_SOURCE@
+
+# show ICON NAME PERCENT TEXT: one bar, 1.2 s; the same sync id replaces it
+show() {
+    command -v notify-send >/dev/null || return 0
+    timeout 2 notify-send -a jos-osd -t 1200 -h string:x-canonical-private-synchronous:jos-osd \
+        -h "int:value:$3" "$1  $2" "$4" 2>/dev/null
+    return 0
+}
+
+# level ID: "PERCENT muted|on" of a PipeWire sink or source
+level() { wpctl get-volume "$1" 2>/dev/null | awk '{ printf "%d %s\n", $2 * 100 + 0.5, /MUTED/ ? "muted" : "on" }'; }
+
+# audio ICON ICON_MUTED NAME ID: show the level of the sink or source ID
+audio() {
+    set -- "$1" "$2" "$3" "$(level "$4")"
+    [ -n "$4" ] || return 0
+    pct=${4% *}
+    [ "$pct" -le 100 ] || pct=100
+    if [ "${4#* }" = muted ]; then show "$2" "$3" 0 muted; else show "$1" "$3" "$pct" "$pct %"; fi
+}
+
+case $1 in
+volume)
+    case $2 in
+    up) wpctl set-volume -l 1 $sink 5%+ ;;
+    down) wpctl set-volume $sink 5%- ;;
+    mute) wpctl set-mute $sink toggle ;;
+    *) echo "usage: jos-osd volume up|down|mute" >&2; exit 2 ;;
+    esac || exit 1
+    audio 󰕾 󰖁 Volume $sink
+    ;;
+mic)
+    [ "$2" = mute ] || { echo "usage: jos-osd mic mute" >&2; exit 2; }
+    wpctl set-mute $src toggle || exit 1
+    audio 󰍬 󰍭 Microphone $src
+    ;;
+brightness)
+    case $2 in
+    up) brightnessctl -e4 -n2 set 5%+ >/dev/null ;;
+    down) brightnessctl -e4 -n2 set 5%- >/dev/null ;;
+    *) echo "usage: jos-osd brightness up|down" >&2; exit 2 ;;
+    esac || exit 1
+    # -m: machine output "device,class,value,PERCENT%,max"; -e4 gives the percent the keys step in
+    pct=$(brightnessctl -m -e4 2>/dev/null | awk -F, 'NR == 1 { sub(/%/, "", $4); print $4 }')
+    [ -n "$pct" ] && show 󰃠 Brightness "$pct" "$pct %"
+    ;;
+*)
+    echo "usage: jos-osd volume up|down|mute | mic mute | brightness up|down" >&2
+    exit 2
+    ;;
+esac
+exit 0

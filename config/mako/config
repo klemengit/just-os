@@ -1,0 +1,15 @@
+# just-os defaults for mako (replaced by updates). Your lines go in
+# ~/.config/mako/config, below its include line (a later value wins).
+# Other notifications keep mako's own look; only the volume and brightness bar
+# (jos-osd) is set here. Colours stay mako's: a solid box that reads the same on
+# the light and the dark theme.
+
+[app-name=jos-osd]
+anchor=bottom-center
+margin=0,0,60
+width=280
+font=JetBrainsMono Nerd Font 11
+text-alignment=center
+# Not kept in the history: a held key would fill it
+history=0
+progress-color=over #7aa2f7

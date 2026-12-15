@@ -42,6 +42,7 @@ file, loaded last, so it wins. No update writes the user's file.
 | Launcher look (fuzzel) | `~/.config/fuzzel/fuzzel.ini` (`include=` line) | below the `include=` line |
 | Bar (waybar) | `~/.config/waybar/config.jsonc` (`include`) | keys in the same file; `style.css` has an `@import`, rules go below it |
 | Launcher actions | `/usr/share/just-os/launcher/actions.tsv` | `~/.config/just-os/actions.tsv` |
+| Notifications (mako) | `~/.config/mako/config` (`include` line) | below the `include` line |
 
 - Bar layout: the launcher action "Edit bar layout" (`jos-bar-edit`) copies the default module lists
   into `~/.config/waybar/config.jsonc`, opens nvim, restarts the bar on close.
@@ -167,6 +168,7 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
 | Links | `BROWSER=jos-open` opens links detached from the terminal. |
 | Default apps | Defaults in `/etc/xdg/mimeapps.list` (images imv, video and audio mpv, PDF browser, text nvim in foot, folders `fe.desktop` if installed else a terminal in the folder, archives `jos-extract`). Launcher: Default apps (`jos-default-apps`: kind, then app). It writes `~/.config/mimeapps.list` (wins), which can also be edited: `image/png=imv.desktop;`. Browser: `xdg-settings set default-web-browser NAME.desktop`. Extra .desktop files for these: `/usr/local/share/applications/jos-*.desktop`. |
 | NVIDIA card | `install/35-nvidia.sh` installs `nvidia-open` (and `-lts`) at install when a card from 2018 or newer is present. Installed system: `jos update`, then `sudo sh ~/.local/share/just-os/install/35-nvidia.sh`, reboot. |
+| Volume and brightness bar | The XF86 keys run `jos-osd volume up\|down\|mute`, `jos-osd mic mute`, `jos-osd brightness up\|down`: change the value (5 % steps), then show it as a mako notification (app name `jos-osd`, replaced each time, not kept in history). Mako: defaults `/usr/share/just-os/mako/config`, user file `~/.config/mako/config` (`include` line first; `makoctl reload` after editing). |
 | Low battery | `jos-battery` (started by Hyprland) notifies at 20 % and, critical, at 10 % while discharging. It only warns, never suspends. |
 | Night light | `jos-nightlight` (hyprsunset, 4000 K). Another warm temperature: a line `temperature=5000` (1000 to 5999) in `~/.config/just-os/nightlight`. |
 | SSH agent | Arch's `ssh-agent.socket` runs for every user (`SSH_AUTH_SOCK` is set at login unless already set); keys are added on first use (`AddKeysToAgent yes` in `/etc/ssh/ssh_config.d/50-just-os.conf`; `~/.ssh/config` wins). |
