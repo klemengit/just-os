@@ -454,6 +454,10 @@ hl.window_rule({ name = "jos-popup", match = { class = "^jos-popup$" }, float = 
 -- VPN sign-in (gpconnect): in front of the VPN popup that opened it, not in the grid behind it
 hl.window_rule({ name = "vpn-login", match = { initial_title = "^GlobalProtect login$" }, float = true, center = true, size = "620 780" })
 
+-- Bitwarden's own window (passkey and unlock prompts): floating, at the size its page is made for.
+-- 380 x 630 is what Bitwarden asks for; the class holds the extension's ID.
+hl.window_rule({ name = "bitwarden-popout", match = { class = "^[a-z]+-nngceckbapebfimnlniiiahkandclblb-.*$" }, float = true, center = true, size = { 380, 630 } })
+
 -- Webcam overlay of jos-record: floats on top of every workspace, never takes focus
 hl.window_rule({ name = "jos-webcam", match = { class = "^jos-webcam$" }, float = true, pin = true, no_initial_focus = true, no_dim = true })
 
