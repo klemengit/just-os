@@ -10,5 +10,18 @@
 # keyboard and touchpad.
 if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then
     while [ "$(cat /sys/class/tty/tty0/active 2>/dev/null || echo tty1)" != tty1 ]; do sleep 1; done
+    # A second NVIDIA chip without screen outputs (PCI class 0302, as in many
+    # laptops) sleeps while unused. Loading NVIDIA's EGL library wakes it, 1.5 s
+    # for Hyprland and for each app that draws with EGL: load only Mesa's. An app
+    # that must draw on the NVIDIA chip: env -u __EGL_VENDOR_LIBRARY_FILENAMES APP
+    mesa=/usr/share/glvnd/egl_vendor.d/50_mesa.json second= main=
+    for d in /sys/bus/pci/devices/*; do
+        read -r v < "$d/vendor" && [ "$v" = 0x10de ] && read -r c < "$d/class" || continue
+        case $c in 0x0302*) second=1 ;; 0x0300*) main=1 ;; esac
+    done
+    if [ -n "$second" ] && [ -z "$main" ] && [ -f "$mesa" ]; then
+        export __EGL_VENDOR_LIBRARY_FILENAMES=$mesa
+    fi
+    unset mesa second main d v c
     exec start-hyprland
 fi
