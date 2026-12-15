@@ -14,6 +14,8 @@ libnotify
 swaybg
 polkit
 noto-fonts
+# Colour emoji: fontconfig uses it as a fallback in foot, fuzzel, waybar and mako by itself
+noto-fonts-emoji
 # Sound (PipeWire)
 pipewire
 pipewire-pulse
