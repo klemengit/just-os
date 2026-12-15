@@ -75,7 +75,7 @@ wl-clipboard
 cups
 avahi
 nss-mdns
-# Tools: version control (git, GitHub CLI, large files), editor, search, JSON, git TUI, monitor
+# Tools: version control (git, GitHub CLI, large files), editor, search, JSON, git TUI, monitor, file copy
 git
 github-cli
 git-lfs
@@ -84,5 +84,6 @@ ripgrep
 jq
 lazygit
 btop
+rsync
 # Apps: coding agent (Claude Code and the web browser are in packages-aur)
 opencode
