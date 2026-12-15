@@ -18,6 +18,26 @@ for l in packages packages-aur; do
     echo "Could not install the new packages in config/$l; the next update tries again (run jos update first)."
 done
 
+# Video drivers for this machine's graphics chips that it does not have yet.
+# Each is offered once (/etc/just-os/gpu-packages), so one the user removed
+# stays removed. Not during an install: pacstrap has put them in already.
+if [ -d "$share" ]; then
+    rec=/etc/just-os/gpu-packages
+    new=
+    for p in $(gpu_packages); do
+        grep -qxF "$p" "$rec" 2>/dev/null && continue
+        pacman -Qq "$p" >/dev/null 2>&1 || new="$new $p"
+    done
+    # shellcheck disable=SC2086
+    if [ -z "$new" ] || pacman -S --needed --noconfirm $new; then
+        mkdir -p "${rec%/*}"
+        touch "$rec"
+        gpu_packages | sort -u - "$rec" > "$rec.tmp" && mv "$rec.tmp" "$rec"
+    else
+        echo "Could not install the video drivers$new; the next update tries again (run jos update first)."
+    fi
+fi
+
 # config/<app>/ -> /usr/share/just-os/<app>/ (dconf, initcpio and xdg go to /etc below)
 (cd "$src/config" && find . -type f ! -path './dconf/*' ! -path './initcpio/*' ! -path './xdg/*') |
     while read -r f; do

@@ -42,19 +42,31 @@ dist_file() {
     printf '%s/%s\n' "$_d" "${_line#*  }"
 }
 
+# gpu_packages: the video drivers for the graphics chips of this machine, one
+# per line. Intel: video decoding (also used for screen recording) and Vulkan;
+# AMD: Vulkan. Without a Vulkan driver for the chip that drives the screens,
+# Chromium-based windows (Qt WebEngine, Electron) can fall back to the NVIDIA
+# chip's Vulkan and stay black. JOS_PCI replaces /sys/bus/pci/devices.
+gpu_packages() {
+    _intel= _amd=
+    for _d in "${JOS_PCI:-/sys/bus/pci/devices}"/*; do
+        case $(cat "$_d/class" 2>/dev/null) in
+        0x03*) case $(cat "$_d/vendor") in 0x8086) _intel=1 ;; 0x1002) _amd=1 ;; esac ;;
+        esac
+    done
+    [ -z "$_intel" ] || printf '%s\n' intel-media-driver vulkan-intel
+    [ -z "$_amd" ] || echo vulkan-radeon
+}
+
 # install_packages REPO: the official packages jos-install installs with
-# pacstrap, one per line: the base system, CPU microcode, Intel video
-# decoding (also used for screen recording) and REPO/config/packages.
+# pacstrap, one per line: the base system, CPU microcode, the video drivers
+# (gpu_packages) and REPO/config/packages.
 install_packages() {
     printf '%s\n' base base-devel linux linux-firmware btrfs-progs dosfstools limine efibootmgr \
         networkmanager openssh sudo man-db inetutils snapper snap-pac
     grep -q GenuineIntel /proc/cpuinfo && echo intel-ucode
     grep -q AuthenticAMD /proc/cpuinfo && echo amd-ucode
-    for _d in /sys/bus/pci/devices/*; do
-        case $(cat "$_d/class" 2>/dev/null) in
-        0x03*) if [ "$(cat "$_d/vendor")" = 0x8086 ]; then echo intel-media-driver; break; fi ;;
-        esac
-    done
+    gpu_packages
     grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$1/config/packages"
 }
 
