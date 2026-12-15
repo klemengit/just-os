@@ -104,8 +104,11 @@ DefaultTimeoutStopSec=10s
 CONF
 done
 
+# Environment of programs systemd starts. Without the session type, Chromium runs
+# through XWayland there (blurry on scaled screens).
 put /etc/environment.d/50-just-os.conf <<'CONF'
 PATH=$PATH:$HOME/.local/bin
+XDG_SESSION_TYPE=wayland
 CONF
 
 # Dark scheme as the system dconf default
