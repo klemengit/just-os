@@ -35,11 +35,11 @@ while :; do
         cap=$((sum / n))
         if [ "$cap" -le 10 ] && [ -z "$warn10" ]; then
             warn10=1 warn20=1
-            notify-send -u critical -t 0 -h string:x-canonical-private-synchronous:jos-battery \
+            notify-send -a jos-battery -u critical -t 0 -h string:x-canonical-private-synchronous:jos-battery \
                 "Battery at $cap %" "Plug in the charger."
         elif [ "$cap" -le 20 ] && [ -z "$warn20" ]; then
             warn20=1
-            notify-send -u normal -h string:x-canonical-private-synchronous:jos-battery \
+            notify-send -a jos-battery -u normal -h string:x-canonical-private-synchronous:jos-battery \
                 "Battery at $cap %" "Plug in the charger soon."
         fi
         [ "$cap" -gt 10 ] && warn10=
