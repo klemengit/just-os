@@ -314,6 +314,13 @@ func (s *Syncer) pull(label, dir string) {
 	}
 	if after, _ := git(dir, "rev-parse", "HEAD"); after != before {
 		s.say("pull", "%s", label)
+		// files already linked into ~ change with the pull itself
+		files, _ := git(dir, "diff", "--name-only", before, after)
+		for _, f := range strings.Split(files, "\n") {
+			if rel, ok := strings.CutPrefix(f, "home/"); ok && touchesHypr(rel) {
+				s.hyprChanged = true
+			}
+		}
 	} else {
 		s.say("ok", "%s", label)
 	}

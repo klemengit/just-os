@@ -387,6 +387,14 @@ func TestReloadHypr(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("reloaded for a non-hypr file\n%s", buf)
 	}
+	// new content in a file that is already linked: reload
+	write(t, filepath.Join(me, "home/.config/hypr/user.lua"), "-- mine, changed")
+	gitIn(t, me, "commit", "-qam", "u")
+	s, buf = mk()
+	s.Sync("")
+	if calls != 2 {
+		t.Errorf("not reloaded for a changed linked file\n%s", buf)
+	}
 	// a new hypr file with a config error: reload, and one problem line
 	write(t, filepath.Join(me, "home/.config/hypr/extra.lua"), "bad")
 	gitIn(t, me, "add", "-A")
@@ -394,7 +402,7 @@ func TestReloadHypr(t *testing.T) {
 	errs = "line 3: oops"
 	s, buf = mk()
 	s.Sync("")
-	if calls != 2 || s.problems != 1 || !strings.Contains(buf.String(), "hyprland config: line 3: oops") {
+	if calls != 3 || s.problems != 1 || !strings.Contains(buf.String(), "hyprland config: line 3: oops") {
 		t.Errorf("calls=%d problems=%d\n%s", calls, s.problems, buf)
 	}
 	// dry run never reloads
@@ -404,7 +412,7 @@ func TestReloadHypr(t *testing.T) {
 	s, _ = mk()
 	s.DryRun = true
 	s.Sync("")
-	if calls != 2 {
+	if calls != 3 {
 		t.Error("dry run reloaded")
 	}
 }
