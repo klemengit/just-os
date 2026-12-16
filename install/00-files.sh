@@ -158,3 +158,6 @@ fi
 
 # DNS through systemd-resolved on machines installed before it was a step
 systemd-detect-virt -q --chroot || sh "$src/install/16-dns.sh"
+
+# charge limit re-applied after sleep on machines installed before it was a step
+systemd-detect-virt -q --chroot || sh "$src/install/75-charge-limit.sh"
