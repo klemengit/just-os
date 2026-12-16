@@ -350,10 +350,16 @@ end
 
 -- Between monitors, as on the main laptop: Super+H/J/K/L moves the active
 -- window to the monitor in that direction, Super+Shift+H/J/K/L the whole workspace.
+-- With no monitor there nothing happens (the dispatcher alone shows an error).
 for key, dir in pairs({ H = "l", J = "d", K = "u", L = "r" }) do
-  hl.bind(mainMod .. " + " .. key, hl.dsp.window.move({ monitor = dir }),
+  local function to_monitor(move)
+    return function()
+      if hl.get_monitor(dir) then hl.dispatch(move) end
+    end
+  end
+  hl.bind(mainMod .. " + " .. key, to_monitor(hl.dsp.window.move({ monitor = dir })),
     { description = "dsp:window.move monitor=" .. dir })
-  hl.bind(mainMod .. " + SHIFT + " .. key, hl.dsp.workspace.move({ monitor = dir }),
+  hl.bind(mainMod .. " + SHIFT + " .. key, to_monitor(hl.dsp.workspace.move({ monitor = dir })),
     { description = "dsp:workspace.move monitor=" .. dir })
 end
 
