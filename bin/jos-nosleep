@@ -1,0 +1,58 @@
+#!/bin/sh
+# jos-nosleep: disable sleep, so the laptop keeps running with the lid closed
+# (a laptop as a server, a long job). Also in the launcher as "Disable sleep".
+#   jos-nosleep [on|off|toggle]   no argument = toggle; works over ssh too
+#   jos-nosleep --status          Waybar JSON: a red icon while sleep is disabled
+#   jos-nosleep --lid closed|open run by Hyprland when the lid moves
+# The switch is the user service jos-nosleep.service, which holds a block on
+# sleep and on the lid switch. It stays on over a restart, until switched off.
+# It does not stop UPower, which acts by itself when the battery is almost empty (2 %).
+unit=jos-nosleep.service
+on() { systemctl --user -q is-active $unit; }
+say() {
+    echo "$1. $2"
+    command -v notify-send >/dev/null && timeout 2 notify-send -t 4000 "$1" "$2" 2>/dev/null
+    return 0
+}
+
+case ${1:-toggle} in
+--status)
+    if on; then
+        printf '{"text":"󰒳","class":"on","tooltip":"Sleep is disabled, also with the lid closed (click to allow sleep)"}\n'
+    else
+        printf '{"text":"","class":"off","tooltip":""}\n'
+    fi
+    exit 0
+    ;;
+--lid)
+    # Without sleep nothing locks the laptop at lid close, so do it here. With
+    # another screen on, the lid is closed to work on that one: leave it alone.
+    on || exit 0
+    if [ "$2" = open ]; then
+        hyprctl dispatch 'hl.dsp.dpms({action = "on"})' >/dev/null
+        exit 0
+    fi
+    hyprctl monitors -j | jq -e 'any(.[]; .name | test("^(eDP|LVDS|DSI)") | not)' >/dev/null && exit 0
+    loginctl lock-session
+    sleep 1 # the lock screen is drawn first
+    hyprctl dispatch 'hl.dsp.dpms({action = "off"})' >/dev/null
+    exit 0
+    ;;
+toggle) if on; then new=off; else new=on; fi ;;
+on | off) new=$1 ;;
+*) echo "usage: jos-nosleep [on|off|toggle|--status]" >&2; exit 2 ;;
+esac
+
+if [ $new = on ]; then
+    systemctl --user -q enable --now $unit
+    sleep 0.3 # a refused block ends the service at once
+    if ! on; then
+        systemctl --user -q disable --now $unit
+        say "Could not disable sleep" "See: systemctl --user status $unit"
+        exit 1
+    fi
+    say "Sleep is disabled" "The laptop keeps running with the lid closed."
+else
+    systemctl --user -q disable --now $unit || exit 1
+    say "Sleep is allowed" "Closing the lid puts the laptop to sleep."
+fi

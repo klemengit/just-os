@@ -21,6 +21,8 @@ window#waybar { background: #1a1b26; color: #c0caf5; }
 #custom-recording { padding: 0 10px; color: #f7768e; }
 #custom-idle { padding: 0 10px; color: #c0caf5; }
 #custom-idle.off { color: #565f89; }
+/* Sleep disabled: a filled red square, hard to miss (the laptop drains in a bag) */
+#custom-nosleep.on { padding: 0 10px; margin: 2px 4px; border-radius: 6px; background: #f7768e; color: #1a1b26; }
 #custom-agents { padding: 0 10px; }
 #custom-agents.none { color: #565f89; }
 #custom-agents.warn { color: #e0af68; }

@@ -33,7 +33,7 @@ raw() {
             elif length == 1 then ascii_upcase
             else (.[0:1] | ascii_upcase) + (.[1:] | ascii_downcase) end;
         .[]
-        | select(.has_description)
+        | select(.has_description and (.key | startswith("switch:") | not))
         | . as $b
         | ($b.description) as $d
         | select(($d | test("^dsp:(focus|window.move) workspace=[2-9]$")) | not)

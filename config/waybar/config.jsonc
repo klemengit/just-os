@@ -8,7 +8,7 @@
   "modules-left": ["hyprland/workspaces"],
   // Clock centred: one invisible custom/pad right of it for each icon left of it.
   "modules-center": ["custom/idle", "custom/nightlight", "clock", "custom/pad", "custom/pad"],
-  "modules-right": ["tray", "custom/agents", "custom/vpn", "bluetooth", "network", "wireplumber", "backlight", "custom/recording", "battery"],
+  "modules-right": ["custom/nosleep", "tray", "custom/agents", "custom/vpn", "bluetooth", "network", "wireplumber", "backlight", "custom/recording", "battery"],
 
   // Global workspaces: every bar shows the same ids, 1-5 always plus any other that exists.
   // Do not add "active"/"visible"/"empty" keys or format-icons: they replace the label.
@@ -70,6 +70,14 @@
     "interval": "once",
     "signal": 11,
     "on-click": "jos-idle"
+  },
+  // Shown only while sleep is disabled (jos-nosleep.service sends signal 13).
+  "custom/nosleep": {
+    "exec": "jos-nosleep --status",
+    "return-type": "json",
+    "interval": "once",
+    "signal": 13,
+    "on-click": "jos-nosleep"
   },
   "custom/nightlight": {
     "exec": "jos-nightlight --status",

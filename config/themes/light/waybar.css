@@ -16,6 +16,7 @@ window#waybar.light #custom-nightlight.on { color: #3760bf; }
 window#waybar.light #custom-recording { color: #c64343; }
 window#waybar.light #custom-idle { color: #3760bf; }
 window#waybar.light #custom-idle.off { color: #68709a; }
+window#waybar.light #custom-nosleep.on { background: #c64343; color: #e1e2e7; }
 window#waybar.light #custom-agents.none { color: #68709a; }
 window#waybar.light #custom-agents.warn { color: #b15c00; }
 window#waybar.light #custom-agents.crit { color: #c64343; }

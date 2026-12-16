@@ -38,8 +38,8 @@ if [ -d "$share" ]; then
     fi
 fi
 
-# config/<app>/ -> /usr/share/just-os/<app>/ (dconf, initcpio and xdg go to /etc below, applications to /usr/local/share/applications)
-(cd "$src/config" && find . -type f ! -path './dconf/*' ! -path './initcpio/*' ! -path './xdg/*' ! -path './applications/*') |
+# config/<app>/ -> /usr/share/just-os/<app>/ (dconf, initcpio and xdg go to /etc below, applications to /usr/local/share/applications, systemd to /etc/systemd/user)
+(cd "$src/config" && find . -type f ! -path './dconf/*' ! -path './initcpio/*' ! -path './xdg/*' ! -path './applications/*' ! -path './systemd/*') |
     while read -r f; do
         case " $failed " in *" $f "*) continue ;; esac
         copy "$src/config/$f" "$share/${f#./}"
@@ -118,6 +118,9 @@ if [ -n "$out" ]; then
     echo "$out"
     if command -v dconf >/dev/null; then dconf update; fi
 fi
+
+# User services that a just-os command switches on and off (jos-nosleep)
+for f in "$src"/config/systemd/*.service; do copy "$f" "/etc/systemd/user/${f##*/}"; done
 
 # Default apps (browser, images, video, PDF, text, folders, archives), and the
 # few .desktop files they need that no package ships. /usr/local/share is the

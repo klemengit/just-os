@@ -13,6 +13,7 @@ USB drives	󰕓	jos-popup jos drives	Setup
 Calendar	󰃭	jos-popup jos calendar	Setup
 Printers	󰐪	lpstat -r >/dev/null; xdg-open http://localhost:631	Setup
 Nightlight	󰖔	jos-nightlight	Toggle
+Disable sleep	󰒳	jos-nosleep	Toggle
 Screen lock pause	󰅶	jos-idle	Toggle
 Light/dark theme	󰔎	jos-theme	Toggle
 Mirror displays	󰍺	jos-mirror	Toggle
@@ -27,7 +28,7 @@ Remove package	󰆴	jos-popup jos-menu --job remove	Install
 Update system	󰚰	foot --app-id=jos-update -e jos update --wait	Update
 Update just-os	󰚰	foot --app-id=jos-update -e jos self-update --wait	Update
 Lock	󰌾	loginctl lock-session	System
-Suspend	󰒲	systemctl suspend	System
+Suspend	󰒲	systemctl suspend || notify-send "Sleep is disabled" "Allow it again with the red icon in the bar."	System
 Restart	󰜉	jos-menu --confirm Restart systemctl reboot	System
 Shut down	󰐥	jos-menu --confirm 'Shut down' systemctl poweroff	System
 Log out	󰍃	jos-menu --confirm 'Log out' hyprctl dispatch 'hl.dsp.exit()'	System

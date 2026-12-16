@@ -392,6 +392,9 @@ focus_or_launch(mainMod .. " + B", "^brave-origin", "brave-origin")
 scratchpad_app(mainMod .. " + SHIFT + T", "activity", "^btop$", "foot --app-id=btop -e btop")
 
 -- Laptop multimedia keys for volume and LCD brightness (jos-osd changes the value, then shows a bar)
+-- Lid: with sleep disabled (jos-nosleep) lock and switch the screen off; else logind suspends
+hl.bind("switch:on:Lid Switch",  hl.dsp.exec_cmd("jos-nosleep --lid closed"), { locked = true })
+hl.bind("switch:off:Lid Switch", hl.dsp.exec_cmd("jos-nosleep --lid open"),   { locked = true })
 hl.bind("XF86PowerOff",         hl.dsp.exec_cmd("jos-menu System")) -- short press; hold = power off (logind)
 hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("jos-osd volume up"), { locked = true, repeating = true })
 hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("jos-osd volume down"), { locked = true, repeating = true })

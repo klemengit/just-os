@@ -1,0 +1,15 @@
+# just-os: "Disable sleep" (jos-nosleep). Enabled = on, also after a restart.
+[Unit]
+Description=Sleep disabled, also with the lid closed (jos-nosleep)
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=systemd-inhibit --what=sleep:handle-lid-switch --mode=block --who=just-os --why="Sleep is disabled (jos-nosleep off allows it)" sleep infinity
+# the bar icon (Waybar signal 13); - : no bar running is fine
+ExecStartPost=-pkill -RTMIN+13 -x waybar
+ExecStopPost=-pkill -RTMIN+13 -x waybar
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
