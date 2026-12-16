@@ -119,6 +119,7 @@ last, and no update ever writes to it. Your top-level files (`~/.bashrc`,
 | Super Ctrl N / B / A | Wi-Fi / Bluetooth / Audio |
 | Super Ctrl D / P / U | Displays / Power and charge limit / USB drives |
 | Super Ctrl L | Lock |
+| Super , / Super Shift , | Dismiss the newest notification / all of them |
 | Super Shift S | Screenshot of an area |
 | Alt Print | Record the screen, or audio only (options first) |
 

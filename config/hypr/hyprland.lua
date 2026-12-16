@@ -500,6 +500,10 @@ end
 -- Clipboard history (Super+Ctrl+V is the VPN here)
 hl.bind(mainMod .. " + ALT + V", hl.dsp.exec_cmd("jos-clipboard"))
 
+-- Notifications: dismiss the newest, or all ("Last notification" in the launcher brings one back)
+hl.bind(mainMod .. " + comma",         hl.dsp.exec_cmd("makoctl dismiss"), { description = "Dismiss notification" })
+hl.bind(mainMod .. " + SHIFT + comma", hl.dsp.exec_cmd("makoctl dismiss --all"), { description = "Dismiss all notifications" })
+
 -- Monitor layout saved by jos display
 dofile("/usr/share/just-os/hypr/monitors.lua")
 

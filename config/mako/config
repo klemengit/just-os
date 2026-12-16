@@ -8,6 +8,14 @@ include=~/.local/state/just-os/theme/mako
 # not affected.
 outer-margin=0,0,120
 
+# Notifications go away by themselves after 10 s, unless the app sets its own
+# time; urgent ones stay until dismissed. Super+comma dismisses the newest one,
+# Super+Shift+comma all; "Last notification" in the launcher brings one back.
+default-timeout=10000
+
+[urgency=critical]
+default-timeout=0
+
 [app-name=jos-osd]
 # overlay: shown over fullscreen windows too
 layer=overlay
