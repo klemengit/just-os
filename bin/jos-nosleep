@@ -6,7 +6,9 @@
 #   jos-nosleep --lid closed|open run by Hyprland when the lid moves
 # The switch is the user service jos-nosleep.service, which holds a block on
 # sleep and on the lid switch. It stays on over a restart, until switched off.
-# It does not stop UPower, which acts by itself when the battery is almost empty (2 %).
+# On a long power cut the laptop shuts down cleanly at 5 % battery (--watch, run by
+# the service): UPower would put it to sleep at 2 %, and it cannot be told not to.
+# JOS_POWER_SUPPLY and JOS_BATTERY_INTERVAL are for tests, as in jos-battery.
 unit=jos-nosleep.service
 on() { systemctl --user -q is-active $unit; }
 say() {
@@ -15,7 +17,40 @@ say() {
     return 0
 }
 
+# low: running on battery with 5 % or less left (average of several batteries)
+low() {
+    sum=0 n=0 discharging=
+    for c in "${JOS_POWER_SUPPLY:-/sys/class/power_supply}"/BAT*/capacity; do
+        v=$(cat "$c" 2>/dev/null)
+        case $v in '' | *[!0-9]*) continue ;; esac
+        sum=$((sum + v)) n=$((n + 1))
+        case $(cat "${c%capacity}status" 2>/dev/null) in
+        Discharging) discharging=1 ;;
+        Charging) return 1 ;;
+        esac
+    done
+    [ $n -gt 0 ] && [ -n "$discharging" ] && [ $((sum / n)) -le 5 ]
+}
+
 case ${1:-toggle} in
+--watch)
+    # two readings in a row, so one wrong value does not switch the laptop off
+    warned=
+    while :; do
+        if low; then
+            if [ -n "$warned" ]; then
+                echo "Battery at 5 % or less: shutting down"
+                systemctl poweroff
+            else
+                warned=1
+                say "Shutting down soon" "Battery at 5 % or less. Plug in the charger to stop it."
+            fi
+        else
+            warned=
+        fi
+        sleep "${JOS_BATTERY_INTERVAL:-30}"
+    done
+    ;;
 --status)
     if on; then
         printf '{"text":"󰒳","class":"on","tooltip":"Sleep is disabled, also with the lid closed (click to allow sleep)"}\n'

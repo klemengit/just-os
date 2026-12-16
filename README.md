@@ -134,6 +134,7 @@ To keep a laptop running with the lid closed (as a home server, or for a long
 job), choose "Disable sleep" in the launcher, or run `jos-nosleep on` (also over
 ssh). A red icon in the bar shows it, and it stays on over a restart until you
 switch it off. Closing the lid then only locks the laptop and turns its screen off.
+On a long power cut it shuts down cleanly at 5 % battery.
 
 Files open in the default app of their kind: images in imv, video and audio in
 mpv, PDF in the browser, text in nvim (in a terminal), folders in `fe` if you
