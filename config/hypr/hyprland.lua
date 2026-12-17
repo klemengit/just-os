@@ -69,6 +69,8 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("jos-github-login --first")
     -- Low battery warnings (20 % and 10 %); exits by itself on a machine without battery
     hl.exec_cmd("jos-battery")
+    -- Warn before memory runs out; a click on the warning lists what can be closed
+    hl.exec_cmd("jos-memory")
 end)
 
 

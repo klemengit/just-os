@@ -10,10 +10,17 @@ set -eu
 
 put /etc/systemd/user/app.slice.d/10-just-os-oomd.conf <<'CONF'
 # just-os: systemd-oomd may kill one app scope under memory pressure
-# (default limit 60 % for 30 s) or when swap is 90 % full.
+# (default limit 60 % for 30 s). Not for full swap: zram fills up while the
+# machine still runs well, and jos-memory warns before it gets bad.
 [Slice]
 ManagedOOMMemoryPressure=kill
-ManagedOOMSwap=kill
+CONF
+
+# All hc terminals live in one service, so killing it closes every session:
+# only when nothing else is left to pick.
+put /etc/systemd/user/hc-hold-.service.d/10-just-os-oomd.conf <<'CONF'
+[Service]
+ManagedOOMPreference=avoid
 CONF
 
 systemctl enable --now systemd-oomd.service

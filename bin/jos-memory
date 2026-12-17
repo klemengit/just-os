@@ -1,0 +1,152 @@
+#!/bin/sh
+# jos-memory: warn before memory runs out, and close what uses it.
+#   jos-memory         watch (started by Hyprland): an urgent notification when
+#                      little RAM and swap is left; a click on it opens the list
+#   jos-memory pick    the list, biggest first: Enter closes the chosen one
+#   jos-memory list    print the list: MB, kind, id, name, windows (tabs between)
+# Nothing is closed by itself. JOS_MEMINFO (default /proc/meminfo) and
+# JOS_MEMORY_INTERVAL (default 10 s) are for tests.
+meminfo=${JOS_MEMINFO:-/proc/meminfo}
+interval=${JOS_MEMORY_INTERVAL:-10}
+
+# level: set avail and swap to the free percentages (swap=0 without swap).
+level() {
+    mt=1 ma=0 st=0 sf=0
+    while read -r k v _; do
+        case $k in
+            MemTotal:) mt=$v ;; MemAvailable:) ma=$v ;;
+            SwapTotal:) st=$v ;; SwapFree:) sf=$v ;;
+        esac
+    done < "$meminfo"
+    avail=$((ma * 100 / mt)) swap=0
+    [ "$st" -gt 0 ] && swap=$((sf * 100 / st))
+}
+
+# terminals: "PID <TAB> address <TAB> program (folder)" of each local hc terminal.
+terminals() {
+    command -v hc >/dev/null || return 0
+    for t in $(timeout 3 hc ls --json 2>/dev/null |
+            jq -r '.terminals[] | select(.state == "live" and (.address | contains("/") | not)) | .address'); do
+        timeout 3 hc get "$t" --json 2>/dev/null |
+            jq -r '[.pid, .address, "\(.foreground.name // "terminal") in \(.cwd | split("/") | last)"] | @tsv'
+    done
+}
+
+# Memory per thing that can be closed. A process counts for the hc terminal it
+# runs in, else for its systemd service, else for the program that started it.
+# Own memory plus swap; shared libraries are left out, they would count twice.
+list() {
+    { terminals | sed 's/^/T\t/'
+      hyprctl clients -j 2>/dev/null | jq -r '.[] | ["W", .pid, (.title | gsub("[\t\n]"; " ") | .[:40])] | @tsv' 2>/dev/null
+      grep -H '^0::' /proc/[0-9]*/cgroup 2>/dev/null | sed 's|^/proc/\([0-9]*\)/cgroup:0::|C\t\1\t|'
+      # cat: awk stops at a process that ends while it reads
+      cat /proc/[0-9]*/status 2>/dev/null | awk -v uid="$(id -u)" '
+        function out() { if (mine) printf "P\t%s\t%s\t%d\t%s\n", pid, ppid, kb, name }
+        /^Name:/    { out(); name = $2; kb = 0; mine = 0 }
+        /^Pid:/     { pid = $2 }
+        /^PPid:/    { ppid = $2 }
+        /^Uid:/     { mine = ($2 == uid) }
+        /^RssAnon:|^VmSwap:/ { kb += $2 }
+        END         { out() }'
+    } | awk -F'\t' '
+        $1 == "T" { addr[$2] = $3; title[$2] = $4 }
+        $1 == "W" { windows[$2]++; wtitle[$2] = $3 }
+        $1 == "C" { cg[$2] = $3 }
+        $1 == "P" { parent[$2] = $3; kb[$2] = $4; name[$2] = $5 }
+        # The desktop itself and what holds the terminals: never offered, and
+        # what they started counts on its own.
+        function base(n) {
+            return n ~ /^(systemd|\(sd-pam\)|Hyprland|start-hyprland|herdr-core|login|dbus-.*|bash|sh|sshd.*|timeout|nice|setsid|systemd-run)$/
+        }
+        function keep(n) {
+            return base(n) || n ~ /^(waybar|mako|hypr.*|swaybg|fuzzel|jos-.*|pipewire.*|wireplumber|xdg-.*|Xwayland|ssh-agent|gnome-keyring.*|gpg-agent|hc-tui|hc)$/
+        }
+        END {
+            for (p in kb) {
+                key = ""; r = p
+                for (q = p; q in kb; q = parent[q]) {
+                    if (q in addr) { key = "terminal\t" addr[q] "\t" title[q]; break }
+                    if (!base(name[q])) r = q
+                }
+                if (key == "") {
+                    n = split(cg[r], part, "/"); unit = part[n]
+                    if (keep(name[r])) continue
+                    if (cg[r] ~ /\/user@[0-9]+\.service\/app\.slice\// && unit ~ /\.service$/ && unit !~ /^(hc-|dbus-)/) {
+                        label = unit ~ /^run-/ ? name[r] : substr(unit, 1, length(unit) - 8)
+                        key = "service\t" unit "\t" label
+                    } else key = "app\t" r "\t" name[r]
+                }
+                sum[key] += kb[p]
+                if (p in windows) { wins[key] += windows[p]; title1[key] = wtitle[p] }
+            }
+            for (k in sum) if (sum[k] >= 102400) {
+                extra = ""
+                if (wins[k] == 1) extra = ": " title1[k]
+                else if (wins[k] > 1) extra = ", " wins[k] " windows"
+                else if (k ~ /^app/) extra = ", no window"
+                printf "%d\t%s\t%s\n", sum[k] / 1024, k, extra
+            }
+        }' | sort -rn | head -12
+}
+
+pick() {
+    items=$(list)
+    [ -n "$items" ] || { notify-send -a jos-memory -u normal "Nothing large to close"; exit 0; }
+    i=$(printf '%s\n' "$items" | awk -F'\t' '{ printf "%5.1f GB  %s%s%s\n", $1 / 1024, $4, $5, ($2 == "service" ? ", background" : "") }' |
+        fuzzel --dmenu --index --prompt 'Close  ' --width 70 --lines "$(printf '%s\n' "$items" | wc -l)") || exit 0
+    case $i in '' | *[!0-9]*) exit 0 ;; esac
+    line=$(printf '%s\n' "$items" | sed -n "$((i + 1))p")
+    kind=$(printf '%s' "$line" | cut -f2) id=$(printf '%s' "$line" | cut -f3) name=$(printf '%s' "$line" | cut -f4)
+    [ "$(printf 'No\nYes\n' | fuzzel --dmenu --prompt "Close $name?  " --lines 2 --width 50)" = Yes ] || exit 0
+    close "$kind" "$id" "$name"
+}
+
+# close KIND ID NAME: ask it to end, as closing it by hand would; never by force.
+close() {
+    case $1 in
+        terminal) hc kill "$2" >/dev/null 2>&1 ;;
+        service)  systemctl --user stop "$2" ;;
+        app)      # still the same program? (the list may have been open for a while)
+            [ "$(awk '/^Name:/ { print $2 }' "/proc/$2/status" 2>/dev/null)" = "$3" ] || exit 0
+            kill "$2" 2>/dev/null
+            n=0
+            while [ $n -lt 10 ] && kill -0 "$2" 2>/dev/null; do sleep 0.5; n=$((n + 1)); done
+            ! kill -0 "$2" 2>/dev/null ;;
+    esac || { notify-send -a jos-memory "$3 did not close" "It may be asking something, or has to be closed by hand."; return; }
+    sleep 1
+    level
+    notify-send -a jos-memory "Closed $3" "Free now: $avail % of memory, $swap % of swap."
+}
+
+warn() {
+    top=$(list | head -3 | awk -F'\t' '{ printf "%s%s %.1f GB", (NR > 1 ? ", " : ""), $4, $1 / 1024 }')
+    # Waits for the click, so in the background.
+    ( exec 9>&-
+      [ "$(notify-send -a jos-memory -u critical -t 0 -h string:x-canonical-private-synchronous:jos-memory \
+          -A default='Close something' "Memory is almost full" "$top
+Click to choose what to close.")" = default ] && exec "$0" pick ) &
+}
+
+case $1 in
+    list) list; exit ;;
+    pick) pick; exit ;;
+    '') ;;
+    *) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+
+# One copy only.
+exec 9> "${XDG_RUNTIME_DIR:-/tmp}/jos-memory.lock"
+flock -n 9 || exit 0
+
+warned=
+while :; do
+    level
+    # Swap alone may be full for days without harm, so both count. Below 8 %
+    # free memory it is urgent whatever the swap.
+    if [ $avail -lt 8 ] || { [ $avail -lt 20 ] && [ $swap -lt 20 ]; }; then
+        [ -n "$warned" ] || { warned=1; warn; }
+    elif [ $avail -ge 25 ]; then
+        warned=
+    fi
+    sleep "$interval" 9>&-
+done

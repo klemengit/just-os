@@ -29,6 +29,10 @@ text-alignment=center
 # Not kept in the history: a held key would fill it
 history=0
 
+[app-name=jos-memory]
+border-color=#f7768e
+layer=overlay
+
 [app-name=jos-battery]
 border-color=#f7768e
 layer=overlay

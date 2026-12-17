@@ -126,7 +126,9 @@ last, and no update ever writes to it. Your top-level files (`~/.bashrc`,
 Rare actions have no key; find them in the launcher (for example "Record audio": microphone and system sound as two tracks in one `.mka` file in `~/Videos`).
 
 A few things run by themselves: a notification warns at 20 % and 10 % battery
-(`jos-battery`, it only warns and never suspends), and the volume, microphone
+(`jos-battery`, it only warns and never suspends), another one before memory
+runs out (`jos-memory`; click it, or choose "Free memory" in the launcher, to
+pick what to close), and the volume, microphone
 and brightness keys show a small bar (`jos-osd`, a mako notification that
 replaces the last one). Mako settings go in `~/.config/mako/config`, below its
 `include` line.
@@ -197,8 +199,8 @@ needs it.
 - **Encryption:** the disk is encrypted with LUKS.
 - **NVIDIA:** on a machine with an NVIDIA card from 2018 or newer, NVIDIA's own
   driver is installed; a second chip in a laptop switches off while unused.
-- **Memory:** zram (compressed swap in memory) and systemd-oomd (stops runaway
-  programs before the system freezes).
+- **Memory:** zram (compressed swap in memory) and systemd-oomd (stops a
+  runaway program before the system freezes); a notification warns before that.
 
 ## Repo layout
 
