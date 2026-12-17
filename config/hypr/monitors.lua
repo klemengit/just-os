@@ -62,14 +62,16 @@ if ok and type(layout) == "table" then
   end
 
   -- Hotplug doesn't re-run this file. Once a new set has settled, reload the
-  -- config so the block above runs for it. A time stamp stops reload loops.
+  -- config so the block above runs for it. A time stamp stops reload loops;
+  -- if a reload was under 3 s ago, check again once the 3 s are over.
   local stamp = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/jos-monitors-reload"
   local function check()
     if connected() == now then return end
     local f = io.open(stamp)
     local last = f and f:read("*n") or 0
     if f then f:close() end
-    if os.time() - last < 3 then return end
+    local wait = 3 - (os.time() - last)
+    if wait > 0 then hl.timer(check, { timeout = wait * 1000 + 200, type = "oneshot" }); return end
     f = io.open(stamp, "w")
     if f then f:write(tostring(os.time())); f:close() end
     hl.dispatch(hl.dsp.reload_config())
