@@ -29,9 +29,7 @@ fi
 
 ${EDITOR:-nvim} "$f"
 
-pkill -x waybar
-sleep 0.3
-setsid -f waybar >/dev/null 2>&1 </dev/null
+jos-bar
 sleep 1
 if ! pgrep -x waybar >/dev/null; then
     notify-send -u critical "Bar did not start" "Check $f (a missing comma?) and run jos-bar-edit again."

@@ -183,7 +183,7 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
 | Changed | Do |
 |---|---|
 | `user.lua` or other Hyprland file | `hyprctl reload`, then `hyprctl configerrors` (must be empty); also watch for the "error in your Hyprland config" notification |
-| Bar config or style | `pkill -x waybar; setsid waybar >/dev/null 2>&1 &` |
+| Bar config or style | `systemctl --user restart jos-bar` (or `jos-bar` if it is not running). The bar is the user service `jos-bar`: it comes back by itself when it stops; messages in `journalctl --user -u jos-bar` |
 | foot | New terminals only |
 | bash | `source ~/.bashrc` or a new shell |
 | Idle or lock | Restart hypridle (`pkill -x hypridle; setsid hypridle >/dev/null 2>&1 &`); lock settings apply at the next lock |

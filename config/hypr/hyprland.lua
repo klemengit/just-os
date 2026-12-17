@@ -53,7 +53,9 @@ hl.on("hyprland.start", function ()
     -- include files from it (mako at its start, so one after the other)
     hl.exec_cmd("jos-theme init; exec mako")
     hl.exec_cmd("hypridle")
-    hl.exec_cmd("waybar")
+    -- The bar (waybar), as a service that starts it again if it stops
+    -- (stop first: one left from a crashed session has the wrong environment)
+    hl.exec_cmd("systemctl --user stop jos-bar; jos-bar")
     -- jos-bg keeps the choice as a symlink; fall back to the default picture
     local bg = os.getenv("HOME") .. "/.local/state/just-os/background"
     local f = io.open(bg, "r")

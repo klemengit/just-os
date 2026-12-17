@@ -1,0 +1,22 @@
+#!/bin/sh
+# jos-bar: start the bar (waybar) as the user service jos-bar, or restart it.
+# If waybar stops, it comes back after 2 s; after 5 stops in a minute (for
+# example a mistake in its config) it stays off. Messages: journalctl --user -u jos-bar
+systemctl --user restart jos-bar 2>/dev/null && exit 0
+
+# Apps opened from the bar inherit its environment, so it gets the one of this
+# session; a plain service would have only a part of it.
+set --
+for v in $(awk 'BEGIN { for (k in ENVIRON) if (k ~ /^[A-Za-z_][A-Za-z0-9_]*$/) print k }'); do
+    case $v in
+        _ | PWD | OLDPWD | SHLVL | TERM | INVOCATION_ID | JOURNAL_STREAM | SYSTEMD_EXEC_PID | \
+            CREDENTIALS_DIRECTORY | MEMORY_PRESSURE_* | HL_INITIAL_WORKSPACE_TOKEN) ;;
+        *) set -- "$@" -E "$v" ;;
+    esac
+done
+pkill -x waybar # one started another way
+# KillMode=process: apps opened from the bar stay when it restarts.
+exec systemd-run --user --quiet --collect --unit=jos-bar --description="just-os bar (waybar)" \
+    --slice=session.slice --working-directory="$HOME" "$@" \
+    -p PartOf=graphical-session.target -p KillMode=process \
+    -p Restart=always -p RestartSec=2 -p StartLimitIntervalSec=60 -p StartLimitBurst=5 waybar
