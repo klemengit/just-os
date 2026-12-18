@@ -237,6 +237,13 @@ hl.config({
 ----  MISC  ----
 ----------------
 
+-- X11 apps are not stretched on scaled monitors; they scale themselves (see jos-x11-scale).
+hl.config({
+    xwayland = {
+        force_zero_scaling = true,
+    },
+})
+
 hl.config({
     misc = {
         force_default_wallpaper = -1,    -- Set to 0 or 1 to disable the anime mascot wallpapers

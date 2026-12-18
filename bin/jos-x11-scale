@@ -1,0 +1,8 @@
+#!/bin/sh
+# jos-x11-scale: run an X11 (XWayland) GTK app so it scales itself to the
+# focused monitor, instead of Hyprland stretching it (blurry).
+#   jos-x11-scale CMD [ARGS...]
+# Needs xwayland.force_zero_scaling in hyprland.lua. Used by the bambustudio extra.
+scale=$(hyprctl monitors -j 2>/dev/null | jq -r '[.[] | select(.focused)][0].scale // empty' 2>/dev/null)
+export GDK_SCALE=1 GDK_DPI_SCALE="${scale:-1}"
+exec "$@"

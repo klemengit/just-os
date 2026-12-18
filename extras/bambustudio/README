@@ -1,1 +1,1 @@
-Bambu Studio: slicer for Bambu Lab 3D printers (from the AUR, bambustudio-bin).
+Bambu Studio: slicer for Bambu Lab 3D printers (from the AUR, bambustudio-bin). The setup makes /opt/bambustudio-bin readable and starts the app through jos-x11-scale, so it is sharp on scaled monitors.
