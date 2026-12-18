@@ -24,7 +24,9 @@ if (global.k > 1) {
 }
 entry.sprite = Sprite(entry.image);
 entry.sprite.SetOpacity(0);
-prompt.sprite = Sprite();
+prompt.image = text("Password", 0.337, 0.373, 0.537, 12);  # #565f89
+prompt.sprite = Sprite(prompt.image);
+prompt.sprite.SetOpacity(0);
 message.sprite = Sprite();
 
 # the bullets that fit in the box, made once, shown as the password grows
@@ -49,6 +51,11 @@ fun layout() {
   for (i = 0; i < 3; i++)
     load[i].sprite.SetPosition(cx + (i - 1) * 3 * global.step - bullet.image.GetWidth() / 2,
       cy - bullet.image.GetHeight() / 2, 3);
+  # the label and the message move with the box when a screen shows up later
+  prompt.sprite.SetPosition(cx - prompt.image.GetWidth() / 2,
+    entry.y - prompt.image.GetHeight() - 10 * global.k, 2);
+  if (message.image)
+    message.sprite.SetPosition(cx - message.image.GetWidth() / 2, cy + 50 * global.k, 2);
   global.cx = cx;
   global.cy = cy;
 }
@@ -83,10 +90,6 @@ fun display_password_callback(p, n) {
   global.loading = 0;
   for (i = 0; i < 3; i++) load[i].sprite.SetOpacity(0);
   entry.sprite.SetOpacity(1);
-  prompt.image = text("Password", 0.337, 0.373, 0.537, 12);  # #565f89
-  prompt.sprite.SetImage(prompt.image);
-  prompt.sprite.SetPosition(global.cx - prompt.image.GetWidth() / 2,
-    entry.y - prompt.image.GetHeight() - 10 * global.k, 2);
   prompt.sprite.SetOpacity(1);
   show_bullets(n);
 }
@@ -94,8 +97,7 @@ fun display_password_callback(p, n) {
 fun display_message_callback(s) {
   message.image = text(s, 0.969, 0.463, 0.557, 12);  # #f7768e
   message.sprite.SetImage(message.image);
-  message.sprite.SetPosition(global.cx - message.image.GetWidth() / 2,
-    global.cy + 50 * global.k, 2);
+  layout();
   message.sprite.SetOpacity(1);
 }
 
