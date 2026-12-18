@@ -14,7 +14,7 @@ Calendar	󰃭	jos-popup jos calendar	Setup
 Printers	󰐪	lpstat -r >/dev/null; xdg-open http://localhost:631	Setup
 Nightlight	󰖔	jos-nightlight	Toggle
 Disable sleep	󰒳	jos-nosleep	Toggle
-Screen lock pause	󰅶	jos-idle	Toggle
+Screen stays on	󰅶	jos-idle	Toggle
 Light/dark theme	󰔎	jos-theme	Toggle
 Mirror displays	󰍺	jos-mirror	Toggle
 Laptop screen on/off	󰌢	jos-laptop-screen	Toggle

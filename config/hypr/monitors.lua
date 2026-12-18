@@ -81,6 +81,32 @@ if ok and type(layout) == "table" then
   later() -- at start, monitors may show up after this file ran
 end
 
+-- Lid closed while another monitor is connected: the laptop screen is off, and
+-- its windows move to the other screens. Runs at every (re)load; the lid
+-- switch reloads the config (hyprland.lua), so opening the lid brings it back.
+local function lid_closed()
+  for _, dir in ipairs({ "LID", "LID0", "LID1" }) do
+    local f = io.open("/proc/acpi/button/lid/" .. dir .. "/state")
+    if f then
+      local s = f:read("*a") or ""
+      f:close()
+      return s:find("closed") ~= nil
+    end
+  end
+  return false
+end
+if lid_closed() then
+  local internal, others = nil, 0
+  for _, m in ipairs(hl.get_monitors({ all = true })) do
+    if m.name:match("^eDP") or m.name:match("^LVDS") or m.name:match("^DSI") then
+      internal = internal or m.name
+    else
+      others = others + 1
+    end
+  end
+  if internal and others > 0 then hl.monitor({ output = internal, disabled = true }) end
+end
+
 -- Default workspaces per monitor set, saved by jos display (a, Workspace) to
 -- monitor-workspaces.lua. Without that file nothing happens. A pin applies only
 -- while exactly that set of monitors is connected; any other set starts as usual.
