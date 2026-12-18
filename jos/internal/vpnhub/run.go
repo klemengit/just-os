@@ -118,6 +118,8 @@ type waybar struct {
 
 const statusIcon = "\U000F099D" // nf-md-shield_lock
 
+var errSlow = fmt.Errorf("no answer within 3 s")
+
 // StatusLine returns one line of Waybar JSON for both. A nil backend is an
 // extra that is off. It reads the backends in parallel and never takes longer than 3 s.
 func StatusLine(vb vpn.Backend, tb tailscale.Backend) string {
@@ -143,7 +145,9 @@ func StatusLine(vb vpn.Backend, tb tailscale.Backend) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	timeout := fmt.Errorf("timed out")
+	// A slow answer (for example just after waking up) is not a VPN error: the
+	// bar stays as it is for the other parts, not red.
+	timeout := errSlow
 	var v vres
 	var t tres
 	if vb != nil {
@@ -166,6 +170,8 @@ func StatusLine(vb vpn.Backend, tb tailscale.Backend) string {
 	vpnOn, vpnErr, vpnPending := false, false, false
 	switch {
 	case vb == nil: // vpn extra off
+	case v.err == errSlow:
+		lines = append(lines, "VPN: "+v.err.Error())
 	case v.err != nil:
 		lines = append(lines, "VPN: "+v.err.Error())
 		vpnErr = true
