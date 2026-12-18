@@ -1,9 +1,14 @@
 package selfupdate
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -95,5 +100,61 @@ func TestReloads(t *testing.T) {
 		if strings.Join(got, " ") != want {
 			t.Errorf("reloads(%q) = %v, want %q", files, got, want)
 		}
+	}
+}
+
+func readyServer(t *testing.T, sum string) *Updater {
+	t.Helper()
+	if readyArch() == "" {
+		t.Skip("no ready-made binary for this platform")
+	}
+	name := "jos-linux-" + runtime.GOARCH
+	bin := []byte("binary")
+	if sum == "" {
+		sum = fmt.Sprintf("%x", sha256.Sum256(bin))
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/jos-0123456789ab/"+name, func(w http.ResponseWriter, _ *http.Request) { w.Write(bin) })
+	mux.HandleFunc("/jos-0123456789ab/SHA256SUMS", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "%s  %s\n", sum, name)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return &Updater{Releases: srv.URL, tree: "0123456789abcdef0123"}
+}
+
+func TestFetchReady(t *testing.T) {
+	dir := t.TempDir()
+	path, err := readyServer(t, "").fetchReady(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "binary" {
+		t.Errorf("content %q", b)
+	}
+	if st, _ := os.Stat(path); st.Mode().Perm() != 0o755 {
+		t.Errorf("mode %v", st.Mode())
+	}
+}
+
+func TestFetchReadyBadChecksum(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := readyServer(t, strings.Repeat("0", 64)).fetchReady(dir); err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatalf("err %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("left %v", entries)
+	}
+}
+
+func TestFetchReadyNotFound(t *testing.T) {
+	u := readyServer(t, "")
+	u.tree = "ffffffffffffffff"
+	dir := t.TempDir()
+	if _, err := u.fetchReady(dir); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("err %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("left %v", entries)
 	}
 }

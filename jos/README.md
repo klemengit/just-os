@@ -12,7 +12,7 @@ Small keyboard-driven TUIs for just-os, in one static binary. Charm libraries
     jos extras   See, switch on and uninstall just-os extras (vpn, tailscale, langs)
     jos record   Options popup before a screen or audio recording (jos-record records)
     jos update   Arch news, pacman and AUR update, reboot and firmware check
-    jos self-update  Newest just-os: pull checkout, rebuild jos, files, jos sync
+    jos self-update  Newest just-os: pull checkout, new jos, files, jos sync
     jos install  Install just-os from the live USB (questions, then install/jos-install)
 
 ## Build and install
@@ -135,9 +135,11 @@ installer clones `https://github.com/klemengit/just-os` to
 `~/.local/share/just-os` (when online; the repo is private for now, so the
 clone may fail until `jos-github-login`, which runs `gh auth login` and `gh auth setup-git`). `jos
 self-update` then: clones it if missing, stops if it has local changes, runs
-`git pull --ff-only`, builds `jos` with Go and installs it with sudo when the
-`jos/` tree differs from the last build (`~/.local/state/just-os/jos-built`;
-Go is installed for the build and removed again), runs `sudo sh
+`git pull --ff-only`, installs `jos` with sudo when the
+`jos/` tree differs from the last install (`~/.local/state/just-os/jos-built`):
+it downloads the binary that GitHub built for that tree (checked against
+SHA256SUMS), or, if there is none yet, builds it with Go (installed for the
+build and removed again), runs `sudo sh
 install/00-files.sh`, and runs `jos sync` when `~/.local/share/jos-home`
 exists. Git sign-in failures print one line: run `gh auth login`, then `gh auth
 setup-git`. Flags: `--dry-run`, `--wait` (the launcher uses it). `JOS_SRC`

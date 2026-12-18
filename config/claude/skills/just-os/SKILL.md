@@ -98,7 +98,7 @@ keys, tokens) into the repo. `jos sync` skips the pull when the checkout has unc
 | `jos vpn`, `jos tailscale` | VPN and Tailscale (only with those extras on) | Super Ctrl V |
 | `jos extras` | Optional software | launcher: Extras |
 | `jos update` | Arch news, pacman and AUR update, reboot and firmware check | launcher: Update system |
-| `jos self-update` | Update just-os itself: pull ~/.local/share/just-os, rebuild jos, `00-files.sh` (also installs newly added default packages), `jos sync` | launcher: Update just-os |
+| `jos self-update` | Update just-os itself: pull ~/.local/share/just-os, new jos (ready-made from GitHub, else built), `00-files.sh` (also installs newly added default packages), `jos sync` | launcher: Update just-os |
 | `jos-github-login` | `gh auth login` + `gh auth setup-git`, then finish a failed install clone/sync (`~/.local/state/just-os/pending-github`); offered once at first login | launcher: GitHub login |
 | `jos sync` | Apply jos-home | none |
 | `jos install` | Installer on the live USB only | none |

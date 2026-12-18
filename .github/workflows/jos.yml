@@ -1,0 +1,62 @@
+# Builds the jos binaries once per change of jos/ so `jos self-update` can
+# download them instead of building with Go on every machine.
+name: jos
+
+on:
+  push:
+    branches: [master]
+    paths: ['jos/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Name the release after the jos/ tree
+        run: |
+          TREE=$(git rev-parse HEAD:jos)
+          echo "TREE=$TREE" >> "$GITHUB_ENV"
+          echo "TAG=jos-${TREE:0:12}" >> "$GITHUB_ENV"
+
+      - name: Check for an existing release
+        id: exists
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-go@v5
+        if: steps.exists.outputs.found != 'true'
+        with:
+          go-version-file: jos/go.mod
+
+      - name: Build
+        if: steps.exists.outputs.found != 'true'
+        working-directory: jos
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w" -o jos-linux-$arch .
+          done
+          sha256sum jos-linux-amd64 jos-linux-arm64 > SHA256SUMS
+
+      - name: Release
+        if: steps.exists.outputs.found != 'true'
+        working-directory: jos
+        run: |
+          gh release create "$TAG" jos-linux-amd64 jos-linux-arm64 SHA256SUMS \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "jos ${TAG#jos-}" --notes "jos binary for jos/ tree $TREE"
+
+      - name: Keep the newest 10 jos releases
+        if: steps.exists.outputs.found != 'true'
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("jos-"))] | sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
+            while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done

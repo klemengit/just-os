@@ -179,7 +179,8 @@ The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
 1. It pulls the checkout in `~/.local/share/just-os` (`git pull --ff-only`;
    it clones `https://github.com/klemengit/just-os` first if the checkout is
    missing, for example when the installer was offline).
-2. It rebuilds and installs `jos` when `jos/` changed (it installs Go only for
+2. It installs a new `jos` when `jos/` changed. It downloads the binary that
+   GitHub built; if there is none yet, it builds it (it installs Go only for
    the build and removes it again).
 3. It runs `sudo sh install/00-files.sh`, which puts the defaults, scripts and
    system files in place again.

@@ -1,17 +1,22 @@
 // Package selfupdate is `jos self-update`: it brings this machine to the
 // newest just-os. It pulls the just-os checkout (~/.local/share/just-os),
-// builds and installs the jos binary when jos/ changed, puts the files in
-// place again (install/00-files.sh, with sudo) and then runs `jos sync`.
+// installs the jos binary when jos/ changed (the ready-made one that GitHub
+// built, else a local Go build), puts the files in place again
+// (install/00-files.sh, with sudo) and then runs `jos sync`.
 package selfupdate
 
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -32,10 +37,13 @@ type Updater struct {
 	Home   string
 	User   string
 	Remote string
-	DryRun bool
-	Out    io.Writer
+	// Releases is the URL start of the release downloads; tests point it at a test server.
+	Releases string
+	DryRun   bool
+	Out      io.Writer
 	// Apply replaces the steps after the pull (build, files, sync); tests use it.
 	Apply func() error
+	tree  string // jos/ tree hash that fetchReady downloads
 }
 
 func git(dir string, args ...string) (string, error) {
@@ -202,10 +210,30 @@ func (u *Updater) build() error {
 		}
 	}
 	if u.DryRun {
-		u.say("build  jos (would)")
+		if readyArch() != "" && tree != "" {
+			u.say("get    jos (would try the ready-made one, else build)")
+		} else {
+			u.say("build  jos (would)")
+		}
 		return nil
 	}
-	u.say("build  jos")
+	if tree != "" {
+		if dir, err := os.MkdirTemp("", "jos-get"); err == nil {
+			defer os.RemoveAll(dir)
+			u.tree = tree
+			if path, err := u.fetchReady(dir); err != nil {
+				u.say("build  jos (no ready-made one yet: %s)", firstLine(err.Error()))
+			} else if err := u.live(nil, "sudo", "install", "-m", "755", path, u.Bin); err != nil {
+				return fmt.Errorf("install jos: %w", err)
+			} else {
+				u.say("get    jos (ready-made)")
+				u.record(rec, tree)
+				return nil
+			}
+		}
+	} else {
+		u.say("build  jos")
+	}
 	tmp, err := os.MkdirTemp("", "jos-build")
 	if err != nil {
 		return err
@@ -233,10 +261,75 @@ func (u *Updater) build() error {
 	if err := u.live(nil, "sudo", "install", "-m", "755", out, u.Bin); err != nil {
 		return fmt.Errorf("install jos: %w", err)
 	}
+	u.record(rec, tree)
+	return nil
+}
+
+// record notes the jos/ tree of the installed binary.
+func (u *Updater) record(rec, tree string) {
 	if err := os.MkdirAll(u.State, 0o755); err == nil && tree != "" {
 		os.WriteFile(rec, []byte(tree+"\n"), 0o644)
 	}
-	return nil
+}
+
+// readyArch is the GOARCH that has a ready-made binary, or "" when none has.
+func readyArch() string {
+	if runtime.GOOS == "linux" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") {
+		return runtime.GOARCH
+	}
+	return ""
+}
+
+// fetchReady downloads the jos binary that GitHub built for the jos/ tree
+// u.tree into dir and checks it against SHA256SUMS. It returns the path of
+// the file, or an error; a file that fails the check is removed.
+func (u *Updater) fetchReady(dir string) (string, error) {
+	arch := readyArch()
+	if arch == "" {
+		return "", fmt.Errorf("none for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	if len(u.tree) < 12 {
+		return "", fmt.Errorf("no jos/ tree hash")
+	}
+	base := u.Releases + "/jos-" + u.tree[:12] + "/"
+	name := "jos-linux-" + arch
+	client := &http.Client{Timeout: 30 * time.Second}
+	get := func(file string) ([]byte, error) {
+		resp, err := client.Get(base + file)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("%s: %s", file, resp.Status)
+		}
+		return io.ReadAll(resp.Body)
+	}
+	sums, err := get("SHA256SUMS")
+	if err != nil {
+		return "", err
+	}
+	want := ""
+	for _, line := range strings.Split(string(sums), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && strings.TrimPrefix(f[1], "*") == name {
+			want = f[0]
+		}
+	}
+	if want == "" {
+		return "", fmt.Errorf("%s is not in SHA256SUMS", name)
+	}
+	data, err := get(name)
+	if err != nil {
+		return "", err
+	}
+	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != strings.ToLower(want) {
+		return "", fmt.Errorf("checksum of %s does not match", name)
+	}
+	path := filepath.Join(dir, "jos")
+	if err := os.WriteFile(path, data, 0o755); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // Run starts `jos self-update`. Flags: --dry-run, --wait (wait for Enter at
@@ -248,21 +341,22 @@ func Run(args []string, _ time.Time) int {
 		return 1
 	}
 	u := &Updater{
-		Src:    filepath.Join(home, ".local/share/just-os"),
-		State:  filepath.Join(home, ".local/state/just-os"),
-		Bin:    "/usr/local/bin/jos",
-		Home:   home,
-		User:   os.Getenv("USER"),
-		Remote: Remote,
-		DryRun: slices.Contains(args, "--dry-run") || slices.Contains(args, "-n"),
-		Out:    os.Stdout,
+		Src:      filepath.Join(home, ".local/share/just-os"),
+		State:    filepath.Join(home, ".local/state/just-os"),
+		Bin:      "/usr/local/bin/jos",
+		Home:     home,
+		User:     os.Getenv("USER"),
+		Remote:   Remote,
+		Releases: Remote + "/releases/download",
+		DryRun:   slices.Contains(args, "--dry-run") || slices.Contains(args, "-n"),
+		Out:      os.Stdout,
 	}
 	if v := os.Getenv("JOS_SRC"); v != "" {
 		u.Src = v
 	}
 	for _, a := range args {
 		if !slices.Contains([]string{"--dry-run", "-n", "--wait"}, a) {
-			fmt.Fprintln(os.Stderr, "usage: jos self-update [--dry-run] [--wait]\n\nPulls the just-os checkout in ~/.local/share/just-os (cloned from "+Remote+" when missing),\nrebuilds jos if it changed, puts the files in place (sudo) and runs jos sync.")
+			fmt.Fprintln(os.Stderr, "usage: jos self-update [--dry-run] [--wait]\n\nPulls the just-os checkout in ~/.local/share/just-os (cloned from "+Remote+" when missing),\ninstalls a new jos (ready-made, else built with Go) if it changed, puts the files in place (sudo) and runs jos sync.")
 			if a == "-h" || a == "--help" {
 				return 0
 			}
