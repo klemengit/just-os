@@ -245,6 +245,14 @@ hl.config({
     },
 })
 
+-- Do not switch a monitor to HDR for a full-screen window: the screen goes
+-- black for a moment and normal pages get wrong colours.
+hl.config({
+    render = {
+        cm_auto_hdr = 0,
+    },
+})
+
 hl.config({
     misc = {
         force_default_wallpaper = -1,    -- Set to 0 or 1 to disable the anime mascot wallpapers
