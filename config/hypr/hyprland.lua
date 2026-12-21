@@ -65,8 +65,9 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("/usr/lib/hyprpolkitagent/hyprpolkitagent")
     -- USB drives: mount when plugged in, with a notification
     hl.exec_cmd("udiskie --automount --notify --no-tray")
-    -- Clipboard history for jos-clipboard (text and images, last 200)
-    hl.exec_cmd("wl-paste --watch cliphist -max-items 200 store")
+    -- Clipboard history for jos-clipboard (text and images, last 200); starts empty
+    -- at each login, so a copied password does not stay on the disk for weeks
+    hl.exec_cmd('rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/cliphist/db"; exec wl-paste --watch cliphist -max-items 200 store')
     -- Once after install: offers the GitHub login when the installer could not get the private repos
     hl.exec_cmd("jos-github-login --first")
     -- Low battery warnings (20 % and 10 %); exits by itself on a machine without battery
