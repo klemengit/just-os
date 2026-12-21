@@ -28,6 +28,9 @@
 # just-os checkout comes from a git bundle, and jos-home is left for the first
 # login (it needs the network). The target gets the normal mirrors in the end.
 set -eEu -o pipefail
+# The wizard passes the passwords as environment variables: keep them in this
+# script only, not in the environment of setup scripts and AUR builds.
+export -n JOS_PASSWORD JOS_LUKS_PASSWORD
 
 src=$(cd "$(dirname "$0")/.." && pwd)
 log=/tmp/jos-install.log
@@ -554,13 +557,19 @@ if [ -n "$JOS_HOME_URL" ] && [ -n "$offline" ]; then
     pending="${pending:+$pending$'\n'}home=$JOS_HOME_URL"
 elif [ -n "$JOS_HOME_URL" ]; then
     say "Applying jos-home: jos sync $JOS_HOME_URL"
-    # jos sync installs packages with sudo; allowed without a password only for this run
-    echo "$JOS_USER ALL=(ALL:ALL) NOPASSWD: ALL" > /mnt/etc/sudoers.d/99-jos-install
+    # jos sync installs packages with sudo; allowed without a password only for this
+    # run. The rule stays in the live system (/run) and is mounted over an empty
+    # file, so an interrupted install or a snapshot never holds the rule itself.
+    nopw=/mnt/etc/sudoers.d/99-jos-install
+    echo "$JOS_USER ALL=(ALL:ALL) NOPASSWD: ALL" > /run/jos-install-sudo
+    : > "$nopw"
+    mount --bind /run/jos-install-sudo "$nopw"
     if ! in_target sh -c 'yes "" | runuser -u "$1" -- env HOME="/home/$1" jos sync "$2"' - "$JOS_USER" "$JOS_HOME_URL"; then
         say "jos sync had problems (see the log); after login run: jos sync $JOS_HOME_URL"
         pending="${pending:+$pending$'\n'}home=$JOS_HOME_URL"
     fi
-    rm -f /mnt/etc/sudoers.d/99-jos-install
+    umount "$nopw" || umount -l "$nopw"
+    rm -f "$nopw" /run/jos-install-sudo
 fi
 
 if [ -n "$pending" ]; then
