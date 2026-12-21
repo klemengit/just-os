@@ -1,7 +1,8 @@
 #!/bin/sh
-# jos-updates: Waybar JSON for the custom/updates module. Shows an icon when
-# package updates wait (checkupdates, no root; the count is in the tooltip).
-# With none, or when the check fails, the module is hidden.
+# jos-updates: Waybar JSON for the custom/updates module. Shows an icon when a
+# kernel update waits, or when any update waits and the last full update is at
+# least 7 days old (checkupdates, no root; the count is in the tooltip).
+# Otherwise, or when the check fails, the module is hidden.
 # Bar module signal: RTMIN+14 (sent by `jos update`).
 # The class is "kernel" when a kernel package is in the list.
 out=$(checkupdates 2>&1)
@@ -14,11 +15,21 @@ if [ "$rc" -ne 0 ]; then
     jq -cn --arg e "$out" '{text: "", tooltip: ("Update check failed: " + $e)}'
     exit 0
 fi
-printf '%s\n' "$out" | jq -cRs '
+# Last full update that installed something; on a new machine, the install date.
+last=$(awk 'NR == 1 { t = $1 }
+    /starting full system upgrade/ { start = $1; ran = 0 }
+    /\[ALPM\] transaction started/ && start { ran = 1 }
+    /\[ALPM\] transaction completed/ && ran { t = start; start = ""; ran = 0 }
+    END { gsub(/[][]/, "", t); print t }' "${PACMAN_LOG:-/var/log/pacman.log}" 2>/dev/null)
+last=$(date -d "${last:-1970-01-01}" +%s 2>/dev/null || echo 0)
+days=$((($(date +%s) - last) / 86400))
+printf '%s\n' "$out" | jq -cRs --argjson days "$days" '
     split("\n") | map(select(length > 0) | split(" ")) as $p
     | ($p | map(select(.[0] | IN("linux", "linux-lts", "linux-zen", "linux-hardened")))) as $k
-    | {text: "󰚰",
+    | if ($k | length) == 0 and $days < 7 then {text: ""} else
+      {text: "󰚰",
        class: (if ($k | length) > 0 then "kernel" else "updates" end),
        tooltip: ([ ($p | length | tostring) + " updates" ]
                  + ($k | map("Kernel: " + .[0] + " " + .[1] + " → " + .[3]))
-                 + ["Click: jos update"] | join("\n"))}'
+                 + ["Last full update: \($days) days ago", "Click: jos update"] | join("\n"))}
+      end'

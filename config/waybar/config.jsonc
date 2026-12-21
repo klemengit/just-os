@@ -99,7 +99,7 @@
     "signal": 12,
     "on-click": "jos-popup jos drives"
   },
-  // Shown only while package updates wait (jos-updates); `jos update` sends signal 14 when done.
+  // Shown when a kernel update waits or the last full update is a week old (jos-updates); `jos update` sends signal 14 when done.
   "custom/updates": {
     "exec": "jos-updates",
     "return-type": "json",
