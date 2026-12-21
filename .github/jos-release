@@ -1,0 +1,37 @@
+#!/bin/sh
+# Builds the jos release files the same way everywhere, byte for byte, so the
+# checksums can be committed. `jos self-update` trusts only those.
+#
+#   git add jos && .github/jos-release && git add .github/jos.sums
+#       before every commit that changes jos/: writes .github/jos.sums
+#   .github/jos-release DIR
+#       puts the binaries and SHA256SUMS in DIR (GitHub does this)
+#
+# It builds the staged jos/, not the working files.
+set -eu
+[ $# -eq 0 ] || { mkdir -p "$1"; dest=$(cd "$1" && pwd); }
+cd "$(dirname "$0")/.."
+git diff --quiet -- jos || echo "jos-release: note: jos/ has unstaged changes; they are not in this build" >&2
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+tree=$(git write-tree --prefix=jos/)
+mkdir "$tmp/src" "$tmp/out"
+git archive -o "$tmp/src.tar" "$tree"
+tar -xf "$tmp/src.tar" -C "$tmp/src"
+
+# everything that changes the bytes is fixed here, the Go version by go.mod
+version=$(awk '$1 == "go" { print $2; exit }' "$tmp/src/go.mod")
+export GOTOOLCHAIN="go$version" GOENV=off GOFLAGS= GOEXPERIMENT= GOWORK=off
+export CGO_ENABLED=0 GOOS=linux GOAMD64=v1 GOARM64=v8.0
+for arch in amd64 arm64; do
+    (cd "$tmp/src" && GOARCH=$arch go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$tmp/out/jos-linux-$arch" .)
+done
+(cd "$tmp/out" && { echo "# tree $tree"; sha256sum jos-linux-amd64 jos-linux-arm64; } > SHA256SUMS)
+
+if [ $# -eq 0 ]; then
+    cat "$tmp/out/SHA256SUMS" > .github/jos.sums
+    echo "wrote .github/jos.sums for jos/ tree $tree; commit it together with jos/"
+else
+    cp "$tmp"/out/* "$dest/"
+fi

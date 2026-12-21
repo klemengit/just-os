@@ -26,6 +26,10 @@ import (
 // (`gh auth setup-git`) supplies the credentials while the repo is private.
 const Remote = "https://github.com/klemengit/just-os"
 
+// SumsFile holds the checksums of the ready-made binaries, in the checkout.
+// .github/jos-release writes it; it is committed together with jos/.
+const SumsFile = ".github/jos.sums"
+
 // LoginHint is the one line printed when git cannot sign in to GitHub.
 const LoginHint = "Cannot reach the just-os repo: run `gh auth login`, then `gh auth setup-git`, and try again."
 
@@ -222,7 +226,7 @@ func (u *Updater) build() error {
 			defer os.RemoveAll(dir)
 			u.tree = tree
 			if path, err := u.fetchReady(dir); err != nil {
-				u.say("build  jos (no ready-made one yet: %s)", firstLine(err.Error()))
+				u.say("build  jos (no ready-made one: %s)", firstLine(err.Error()))
 			} else if err := u.live(nil, "sudo", "install", "-m", "755", path, u.Bin); err != nil {
 				return fmt.Errorf("install jos: %w", err)
 			} else {
@@ -280,9 +284,32 @@ func readyArch() string {
 	return ""
 }
 
+// committedSum returns the SHA-256 of the file name from the text of SumsFile.
+// The "# tree" line must name the jos/ tree: a list for another version of
+// jos/ means that .github/jos-release was not run before the commit.
+func committedSum(sums, tree, name string) (string, error) {
+	sum, current := "", false
+	for _, line := range strings.Split(sums, "\n") {
+		f := strings.Fields(line)
+		current = current || slices.Equal(f, []string{"#", "tree", tree})
+		if len(f) == 2 && f[1] == name {
+			sum = f[0]
+		}
+	}
+	if !current {
+		return "", fmt.Errorf("%s is for another version of jos", SumsFile)
+	}
+	if sum == "" {
+		return "", fmt.Errorf("%s is not in %s", name, SumsFile)
+	}
+	return sum, nil
+}
+
 // fetchReady downloads the jos binary that GitHub built for the jos/ tree
-// u.tree into dir and checks it against SHA256SUMS. It returns the path of
-// the file, or an error; a file that fails the check is removed.
+// u.tree into dir and checks it against the checksum committed in the
+// checkout, not the SHA256SUMS next to it: whoever can replace the binary of a
+// release can replace that file too. It returns the path of the file, or an
+// error; a file that fails the check is not written.
 func (u *Updater) fetchReady(dir string) (string, error) {
 	arch := readyArch()
 	if arch == "" {
@@ -291,8 +318,16 @@ func (u *Updater) fetchReady(dir string) (string, error) {
 	if len(u.tree) < 12 {
 		return "", fmt.Errorf("no jos/ tree hash")
 	}
-	base := u.Releases + "/jos-" + u.tree[:12] + "/"
+	sums, err := git(u.Src, "show", "HEAD:"+SumsFile)
+	if err != nil {
+		return "", fmt.Errorf("just-os has no %s", SumsFile)
+	}
 	name := "jos-linux-" + arch
+	want, err := committedSum(sums, u.tree, name)
+	if err != nil {
+		return "", err
+	}
+	base := u.Releases + "/jos-" + u.tree[:12] + "/"
 	client := &http.Client{Timeout: 30 * time.Second}
 	get := func(file string) ([]byte, error) {
 		resp, err := client.Get(base + file)
@@ -305,25 +340,12 @@ func (u *Updater) fetchReady(dir string) (string, error) {
 		}
 		return io.ReadAll(resp.Body)
 	}
-	sums, err := get("SHA256SUMS")
-	if err != nil {
-		return "", err
-	}
-	want := ""
-	for _, line := range strings.Split(string(sums), "\n") {
-		if f := strings.Fields(line); len(f) == 2 && strings.TrimPrefix(f[1], "*") == name {
-			want = f[0]
-		}
-	}
-	if want == "" {
-		return "", fmt.Errorf("%s is not in SHA256SUMS", name)
-	}
 	data, err := get(name)
 	if err != nil {
 		return "", err
 	}
 	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != strings.ToLower(want) {
-		return "", fmt.Errorf("checksum of %s does not match", name)
+		return "", fmt.Errorf("checksum of the downloaded %s is not the one in just-os", name)
 	}
 	path := filepath.Join(dir, "jos")
 	if err := os.WriteFile(path, data, 0o755); err != nil {

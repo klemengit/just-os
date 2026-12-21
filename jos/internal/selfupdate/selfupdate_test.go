@@ -3,12 +3,12 @@ package selfupdate
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -103,29 +103,48 @@ func TestReloads(t *testing.T) {
 	}
 }
 
-func readyServer(t *testing.T, sum string) *Updater {
+// readyUpdater is an updater whose checkout commits the checksum of "binary"
+// (edit changes that file first) and whose release serves the bytes bin.
+func readyUpdater(t *testing.T, bin string, edit func(sums string) string) *Updater {
 	t.Helper()
 	if readyArch() == "" {
 		t.Skip("no ready-made binary for this platform")
 	}
-	name := "jos-linux-" + runtime.GOARCH
-	bin := []byte("binary")
-	if sum == "" {
-		sum = fmt.Sprintf("%x", sha256.Sum256(bin))
+	name := "jos-linux-" + readyArch()
+	src := t.TempDir()
+	gitIn(t, src, "init", "-q")
+	os.MkdirAll(filepath.Join(src, "jos"), 0o755)
+	os.MkdirAll(filepath.Join(src, ".github"), 0o755)
+	os.WriteFile(filepath.Join(src, "jos/main.go"), []byte("package main"), 0o644)
+	gitIn(t, src, "add", "jos")
+	gitIn(t, src, "commit", "-qm", "jos")
+	tree, err := git(src, "rev-parse", "HEAD:jos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums := fmt.Sprintf("# tree %s\n%x  %s\n", tree, sha256.Sum256([]byte("binary")), name)
+	if edit != nil {
+		sums = edit(sums)
+	}
+	if sums != "" {
+		os.WriteFile(filepath.Join(src, SumsFile), []byte(sums), 0o644)
+		gitIn(t, src, "add", ".github")
+		gitIn(t, src, "commit", "-qm", "sums")
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/jos-0123456789ab/"+name, func(w http.ResponseWriter, _ *http.Request) { w.Write(bin) })
-	mux.HandleFunc("/jos-0123456789ab/SHA256SUMS", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, "%s  %s\n", sum, name)
+	base := "/jos-" + tree[:12] + "/"
+	mux.HandleFunc(base+name, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, bin) })
+	// always fits the served binary, like in a release that was replaced
+	mux.HandleFunc(base+"SHA256SUMS", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "%x  %s\n", sha256.Sum256([]byte(bin)), name)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return &Updater{Releases: srv.URL, tree: "0123456789abcdef0123"}
+	return &Updater{Src: src, Releases: srv.URL, tree: tree}
 }
 
 func TestFetchReady(t *testing.T) {
-	dir := t.TempDir()
-	path, err := readyServer(t, "").fetchReady(dir)
+	path, err := readyUpdater(t, "binary", nil).fetchReady(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,24 +156,30 @@ func TestFetchReady(t *testing.T) {
 	}
 }
 
-func TestFetchReadyBadChecksum(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := readyServer(t, strings.Repeat("0", 64)).fetchReady(dir); err == nil || !strings.Contains(err.Error(), "checksum") {
-		t.Fatalf("err %v", err)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Errorf("left %v", entries)
-	}
-}
-
-func TestFetchReadyNotFound(t *testing.T) {
-	u := readyServer(t, "")
-	u.tree = "ffffffffffffffff"
-	dir := t.TempDir()
-	if _, err := u.fetchReady(dir); err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("err %v", err)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Errorf("left %v", entries)
+// Every refusal is an error with nothing left behind; build then uses Go.
+func TestFetchReadyRefuses(t *testing.T) {
+	notFound := readyUpdater(t, "binary", nil)
+	notFound.Releases += "/gone"
+	for name, c := range map[string]struct {
+		u    *Updater
+		want string
+	}{
+		"binary and SHA256SUMS replaced": {readyUpdater(t, "evil", nil), "is not the one in just-os"},
+		"no release":                     {notFound, "404"},
+		"no committed checksums":         {readyUpdater(t, "binary", func(string) string { return "" }), "has no " + SumsFile},
+		"checksums of another tree": {readyUpdater(t, "binary", func(s string) string {
+			return "# tree " + strings.Repeat("0", 40) + s[strings.Index(s, "\n"):]
+		}), "another version"},
+		"other platforms only": {readyUpdater(t, "binary", func(s string) string {
+			return strings.ReplaceAll(s, "jos-linux-", "jos-other-")
+		}), "is not in " + SumsFile},
+	} {
+		dir := t.TempDir()
+		if _, err := c.u.fetchReady(dir); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err %v, want %q", name, err, c.want)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("%s: left %v", name, entries)
+		}
 	}
 }

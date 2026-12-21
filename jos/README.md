@@ -138,13 +138,19 @@ clone may fail until `jos-github-login`, which runs `gh auth login` and `gh auth
 self-update` then: clones it if missing, stops if it has local changes, runs
 `git pull --ff-only`, installs `jos` with sudo when the
 `jos/` tree differs from the last install (`~/.local/state/just-os/jos-built`):
-it downloads the binary that GitHub built for that tree (checked against
-SHA256SUMS), or, if there is none yet, builds it with Go (installed for the
-build and removed again), runs `sudo sh
+it downloads the binary that GitHub built for that tree (checked against the
+checksum committed in `.github/jos.sums`), or, if there is none or the check
+fails, builds it with Go (installed for the build and removed again), runs `sudo sh
 install/00-files.sh`, and runs `jos sync` when `~/.local/share/jos-home`
 exists. Git sign-in failures print one line: run `gh auth login`, then `gh auth
 setup-git`. Flags: `--dry-run`, `--wait` (the launcher uses it). `JOS_SRC`
 overrides the checkout path. Other `install/NN-*.sh` steps are not rerun.
+
+Before every commit that changes `jos/`, run `git add jos &&
+.github/jos-release && git add .github/jos.sums`. It builds the staged `jos/`
+and writes the checksums; GitHub must get the same bytes, else it publishes
+nothing. Without this step the update still works, but each machine builds
+`jos` itself.
 
 ## jos-github-login
 

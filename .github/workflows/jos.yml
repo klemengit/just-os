@@ -1,62 +1,68 @@
 # Builds the jos binaries once per change of jos/ so `jos self-update` can
-# download them instead of building with Go on every machine.
+# download them instead of building with Go on every machine. The build must
+# match the checksums committed in .github/jos.sums (see .github/jos-release).
 name: jos
 
 on:
   push:
     branches: [master]
-    paths: ['jos/**']
+    paths: ['jos/**', '.github/jos*']
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency: jos-release
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: write # create releases, delete old ones
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - name: Name the release after the jos/ tree
-        run: |
-          TREE=$(git rev-parse HEAD:jos)
-          echo "TREE=$TREE" >> "$GITHUB_ENV"
-          echo "TAG=jos-${TREE:0:12}" >> "$GITHUB_ENV"
-
-      - name: Check for an existing release
-        id: exists
-        run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/setup-go@v5
-        if: steps.exists.outputs.found != 'true'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: jos/go.mod
+          cache: false
 
       - name: Build
-        if: steps.exists.outputs.found != 'true'
-        working-directory: jos
-        run: |
-          for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w" -o jos-linux-$arch .
-          done
-          sha256sum jos-linux-amd64 jos-linux-arm64 > SHA256SUMS
+        run: .github/jos-release "$RUNNER_TEMP/built"
 
-      - name: Release
-        if: steps.exists.outputs.found != 'true'
-        working-directory: jos
+      - name: Compare with the committed checksums
         run: |
+          if ! diff .github/jos.sums "$RUNNER_TEMP/built/SHA256SUMS"; then
+            echo "::error::.github/jos.sums does not match jos/. Run .github/jos-release and commit the result."
+            exit 1
+          fi
+
+      # The tag is named after the jos/ tree, so a release can exist already: a
+      # rerun, or jos/ changed back. That is fine only with the same files.
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TREE=$(git rev-parse HEAD:jos)
+          TAG="jos-${TREE:0:12}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release download "$TAG" --dir "$RUNNER_TEMP/published"
+            if ! diff -r "$RUNNER_TEMP/published" "$RUNNER_TEMP/built"; then
+              echo "::error::Release $TAG exists with other files than this build. Find out why, then delete it and run this again."
+              exit 1
+            fi
+            echo "Release $TAG exists with the same files."
+            exit 0
+          fi
+          cd "$RUNNER_TEMP/built"
           gh release create "$TAG" jos-linux-amd64 jos-linux-arm64 SHA256SUMS \
             --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "jos ${TAG#jos-}" --notes "jos binary for jos/ tree $TREE"
 
-      - name: Keep the newest 10 jos releases
-        if: steps.exists.outputs.found != 'true'
-        run: |
+          # keep the newest 10 jos releases
           gh release list --limit 100 --json tagName,createdAt \
             --jq '[.[] | select(.tagName | startswith("jos-"))] | sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
             while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done
