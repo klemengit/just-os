@@ -47,6 +47,8 @@ func main() {
 		os.Exit(record.Run(os.Args[2:], t0))
 	case "update":
 		os.Exit(update.Run(os.Args[2:], t0))
+	case "aur-install": // hidden, for jos-menu
+		os.Exit(update.RunInstall(os.Args[2:]))
 	case "self-update":
 		os.Exit(selfupdate.Run(os.Args[2:], t0))
 	case "sync":

@@ -96,7 +96,7 @@ saying how to add it later.
 
 Updates: the new jos is a new make-dist and a copy of dist/jos to
 /usr/local/bin (or jos-install again). limine-snapper-sync is listed in
-IgnorePkg (set by step 26), so jos update (yay -Sua) never rebuilds it. To
+IgnorePkg (set by step 26), so jos update (yay) never rebuilds it. To
 update it: sh install/make-dist (rebuilds only when the AUR has a newer
 version), copy dist/ to the machine, sudo pacman -U dist/limine-snapper-sync-*.pkg.tar.zst
 

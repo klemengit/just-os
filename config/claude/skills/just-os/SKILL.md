@@ -63,7 +63,7 @@ change. Applying twice changes nothing.
 | In the repo | Effect of `jos sync` |
 |---|---|
 | `repos` | `URL  target` clones a config repo (e.g. nvim to `~/.config/nvim`); `URL  (layer)` adds a shared repo with this same layout, applied before the personal one. `#` comments. |
-| `packages` | One package per line, pacman or AUR (AUR is built with yay). |
+| `packages` | One package per line, pacman or AUR (built with yay after the same check as `jos update`; without a terminal a risky one is skipped, and the next `jos sync` tries again). |
 | `extras` | One just-os extra per line (see Extras). |
 | `home/` | Files mirroring `~`, linked in as symlinks. Editing `~/.config/x` then edits the repo. An existing real file is moved to `NAME.jos-bak-DATE`. |
 | `setup/NN-name.sh` | Run once as the user (bash, cwd `~`), recorded in `~/.local/state/just-os/setup-done`. |
@@ -97,7 +97,7 @@ keys, tokens) into the repo. `jos sync` skips the pull when the checkout has unc
 | `jos record` | Options before a screen recording; What: area, full screen or audio only (`jos-record` records; `jos-record audio` = mic + system sound, two Opus tracks in one `.mka` in `~/Videos`) | Alt Print |
 | `jos vpn`, `jos tailscale` | VPN and Tailscale (only with those extras on) | Super Ctrl V |
 | `jos extras` | Optional software | launcher: Extras |
-| `jos update` | Arch news, pacman and AUR update (AUR updates under 3 days old or with a changed maintainer are held back unless approved), reboot and firmware check | launcher: Update system; bar icon `custom/updates` (`jos-updates`, hourly) shows when a kernel update waits or the last full update is a week old, click runs it |
+| `jos update` | Arch news, pacman and AUR update (AUR updates changed under 3 days ago, with a changed maintainer, or needing such an AUR package are held back; it asks per package, default no), reboot and firmware check | launcher: Update system; bar icon `custom/updates` (`jos-updates`, hourly) shows when a kernel update waits or the last full update is a week old, click runs it |
 | `jos self-update` | Update just-os itself: pull ~/.local/share/just-os, new jos (ready-made from GitHub, else built), `00-files.sh` (also installs newly added default packages), `jos sync` | launcher: Update just-os |
 | `jos-github-login` | `gh auth login` + `gh auth setup-git`, then finish a failed install clone/sync (`~/.local/state/just-os/pending-github`); offered once at first login | launcher: GitHub login |
 | `jos sync` | Apply jos-home | none |

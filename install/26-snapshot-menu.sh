@@ -16,7 +16,7 @@ conf=/boot/limine.conf
 # inotify-tools lets the service notice new snapshots; the other dependencies come from the repos
 pacman -S --needed --noconfirm --asdeps inotify-tools
 pacman -Qq limine-snapper-sync >/dev/null 2>&1 || pacman -U --noconfirm "$pkg"
-# The package is not rebuilt by `jos update` (yay -Sua would need gradle and
+# The package is not rebuilt by `jos update` (yay would need gradle and
 # 9 GB RAM); it is updated by running make-dist and pacman -U.
 grep -q '^IgnorePkg.*limine-snapper-sync' /etc/pacman.conf ||
     sed -i '/^\[options\]/a IgnorePkg = limine-snapper-sync' /etc/pacman.conf

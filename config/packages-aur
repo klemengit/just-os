@@ -1,6 +1,6 @@
 # just-os packages from the AUR (one per line; # starts a comment).
 # Install: install/11-aur.sh (built as the desktop user, installed by pacman).
-# AUR helper (jos update runs yay -Sua)
+# AUR helper (jos update and jos sync use yay)
 yay-bin
 # Web browser (Super+B; the default in config/xdg/mimeapps.list)
 brave-origin-bin

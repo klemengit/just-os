@@ -109,7 +109,7 @@ func update(dry, newsOnly bool) int {
 	}
 	if have("yay") {
 		heading("AUR")
-		updateAUR(dry)
+		newChecker().updateAUR(dry)
 	}
 	if !dry && len(items) > 0 {
 		_ = saveSeen(items[0].Date) // news up to this one has been shown

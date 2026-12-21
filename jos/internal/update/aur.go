@@ -33,7 +33,13 @@ type aurInfo struct {
 	Version      string
 	Maintainer   string
 	LastModified int64
+	Depends      []string
+	MakeDepends  []string
+	CheckDepends []string
 }
+
+// deps lists everything needed to build and run the package.
+func (in aurInfo) deps() []string { return slices.Concat(in.Depends, in.MakeDepends, in.CheckDepends) }
 
 // parsePending reads `yay -Qua` output ("name old -> new"); ignored packages are dropped.
 func parsePending(out string) []pending {
@@ -52,12 +58,7 @@ func parsePending(out string) []pending {
 func parseInfo(b []byte) (map[string]aurInfo, error) {
 	var r struct {
 		Error   string
-		Results []struct {
-			Name         string
-			Version      string
-			Maintainer   *string
-			LastModified int64
-		}
+		Results []aurInfo // a null Maintainer stays ""
 	}
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
@@ -66,40 +67,39 @@ func parseInfo(b []byte) (map[string]aurInfo, error) {
 		return nil, fmt.Errorf("AUR: %s", r.Error)
 	}
 	m := map[string]aurInfo{}
-	for _, x := range r.Results {
-		in := aurInfo{x.Name, x.Version, "", x.LastModified}
-		if x.Maintainer != nil {
-			in.Maintainer = *x.Maintainer
-		}
-		m[x.Name] = in
+	for _, in := range r.Results {
+		m[in.Name] = in
 	}
 	return m, nil
 }
 
+// getInfo reads one RPC answer.
+func getInfo(addr string) (map[string]aurInfo, error) {
+	c := http.Client{Timeout: 10 * time.Second}
+	resp, err := c.Get(addr)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // without the long address
+		}
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var buf bytes.Buffer
+	if _, err := buf.ReadFrom(resp.Body); err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, &httpError{resp.Status}
+	}
+	return parseInfo(buf.Bytes())
+}
+
 // fetchInfo asks the AUR RPC (at base) about names.
 func fetchInfo(base string, names []string) (map[string]aurInfo, error) {
-	c := http.Client{Timeout: 10 * time.Second}
 	all := map[string]aurInfo{}
 	for chunk := range slices.Chunk(names, rpcBulk) {
-		q := url.Values{"arg[]": chunk}
-		resp, err := c.Get(base + "?" + q.Encode())
-		if err != nil {
-			var ue *url.Error
-			if errors.As(err, &ue) {
-				err = ue.Err // without the long address
-			}
-			return nil, err
-		}
-		var buf bytes.Buffer
-		_, err = buf.ReadFrom(resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			return nil, err
-		}
-		if resp.StatusCode != http.StatusOK {
-			return nil, &httpError{resp.Status}
-		}
-		m, err := parseInfo(buf.Bytes())
+		m, err := getInfo(base + "?" + url.Values{"arg[]": chunk}.Encode())
 		if err != nil {
 			return nil, err
 		}
@@ -115,7 +115,7 @@ func fetchInfo(base string, names []string) (map[string]aurInfo, error) {
 func holdReasons(name string, info map[string]aurInfo, stored map[string]string, now time.Time) []string {
 	in, ok := info[name]
 	if !ok {
-		return []string{"no longer in the AUR"}
+		return []string{"not in the AUR (any more)"}
 	}
 	var rs []string
 	if age := now.Sub(time.Unix(in.LastModified, 0)); age < minAge {
@@ -181,15 +181,6 @@ func withApproved(stored map[string]string, info map[string]aurInfo, names []str
 	return out
 }
 
-// yayArgs is the update command; held packages go to --ignore.
-func yayArgs(held []string) []string {
-	args := []string{"-Sua"}
-	if len(held) > 0 {
-		args = append(args, "--ignore", strings.Join(held, ","))
-	}
-	return args
-}
-
 func maintainersFile() string {
 	return filepath.Join(filepath.Dir(seenFile()), "aur-maintainers.json")
 }
@@ -211,8 +202,11 @@ func saveMaintainers(m map[string]string) error {
 	return os.WriteFile(f, append(b, '\n'), 0o644)
 }
 
-// askNo is like ask, but plain Enter means no.
+// askNo is like ask, but plain Enter means no, and so does a missing terminal.
 func askNo(q string) bool {
+	if !stdinIsTerminal() {
+		return false
+	}
 	fmt.Print(style.Text(q+" [y/N] ", style.Fg, nil, true))
 	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	a := strings.ToLower(strings.TrimSpace(line))
@@ -232,7 +226,7 @@ func pendingAUR() ([]pending, error) {
 }
 
 // updateAUR updates the AUR packages, holding back risky ones (see holdReasons).
-func updateAUR(dry bool) {
+func (c checker) updateAUR(dry bool) {
 	ps, err := pendingAUR()
 	if err != nil {
 		say("", style.Yellow, "Could not list AUR updates: "+err.Error())
@@ -247,71 +241,47 @@ func updateAUR(dry bool) {
 			names = append(names, p.Name)
 		}
 	}
-	info, err := fetchInfo(aurRPC, names)
-	if len(ps) == 0 {
-		if err == nil && !dry { // remember the maintainers, to notice a later change
-			if base, changed := withBaseline(loadMaintainers(), info); changed {
-				_ = saveMaintainers(base)
-			}
+	if dry {
+		c.ask = func(string) bool { return false }
+	}
+	info, err := c.info(names)
+	if err == nil && !dry { // remember the maintainers, to notice a later change
+		if base, changed := withBaseline(loadMaintainers(), info); changed {
+			_ = saveMaintainers(base)
 		}
+	}
+	if len(ps) == 0 {
 		say("", style.Green, "No AUR updates.")
 		return
 	}
+	var pend []string
+	versions := map[string]string{}
+	for _, p := range ps {
+		pend = append(pend, p.Name)
+		versions[p.Name] = p.Old + " -> " + p.New + "  "
+	}
+	var ok []string
+	var held []Held
+	l := &lookup{}
+	if err == nil {
+		ok, held, l, err = c.vet(pend, versions, "Update %s anyway?")
+	}
 	if err != nil {
 		say("", style.Yellow, "AUR check failed ("+err.Error()+"), so risky updates cannot be held back.")
-		if dry {
-			run(dry, "yay", yayArgs(nil)...)
+		if !dry && !c.ask("Update AUR packages without the check?") {
 			return
 		}
-		if askNo("Update AUR packages without the check?") {
-			if err := run(dry, "yay", yayArgs(nil)...); err != nil {
-				say("", style.Yellow, "AUR update failed: "+err.Error())
-			}
-		}
-		return
+		ok, l = pend, &lookup{}
 	}
-
-	stored := loadMaintainers()
-	now := time.Now()
-	var held []string
-	var lines []string
-	for _, p := range ps {
-		if rs := holdReasons(p.Name, info, stored, now); len(rs) > 0 {
-			held = append(held, p.Name)
-			lines = append(lines, fmt.Sprintf("  %s  %s -> %s  %s", p.Name, p.Old, p.New, muted(strings.Join(rs, "; "))))
-		}
-	}
-	if base, changed := withBaseline(stored, info); changed && !dry {
-		_ = saveMaintainers(base)
-		stored = base
-	}
-	if len(held) > 0 {
-		say("", style.Yellow, "Held back (new or changed in the AUR):")
-		fmt.Println(strings.Join(lines, "\n"))
-		if !dry && askNo("Install these anyway?") {
-			held = nil
-		}
-	}
-	if len(held) == len(ps) {
+	if len(ok) == 0 {
 		fmt.Println(muted("All pending AUR updates are held back."))
 		return
 	}
-	if err := run(dry, "yay", yayArgs(held)...); err != nil {
+	// by name, so nothing else that became pending meanwhile comes along
+	if err := run(dry, "yay", append([]string{"-S"}, aurTargets(ok)...)...); err != nil {
 		say("", style.Yellow, "AUR update failed: "+err.Error())
-		return
 	}
 	if !dry {
-		var done []string
-		for _, p := range ps {
-			if slices.Contains(held, p.Name) {
-				continue
-			}
-			// yay also succeeds when an update is skipped in its own menu
-			out, _ := exec.Command("pacman", "-Q", p.Name).Output()
-			if strings.TrimSpace(string(out)) == p.Name+" "+p.New {
-				done = append(done, p.Name)
-			}
-		}
-		_ = saveMaintainers(withApproved(stored, info, done))
+		recordInstalled(l.info, held)
 	}
 }

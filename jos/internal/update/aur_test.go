@@ -50,7 +50,7 @@ func TestHoldReasons(t *testing.T) {
 		{"adopted", []string{"maintainer changed: none → c"}},
 		{"same", nil},
 		{"new", nil},
-		{"gone", []string{"no longer in the AUR"}},
+		{"gone", []string{"not in the AUR (any more)"}},
 		{"both", []string{"changed 1 hour ago", "maintainer changed: a → b"}},
 	}
 	for _, tc := range tests {
@@ -84,15 +84,6 @@ func TestStateMerge(t *testing.T) {
 	}
 }
 
-func TestYayArgs(t *testing.T) {
-	if got := yayArgs(nil); !reflect.DeepEqual(got, []string{"-Sua"}) {
-		t.Fatal(got)
-	}
-	if got := yayArgs([]string{"a", "b"}); !reflect.DeepEqual(got, []string{"-Sua", "--ignore", "a,b"}) {
-		t.Fatal(got)
-	}
-}
-
 func TestFetchInfo(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		args := r.URL.Query()["arg[]"]
@@ -100,7 +91,7 @@ func TestFetchInfo(t *testing.T) {
 			t.Errorf("args %v", args)
 		}
 		w.Write([]byte(`{"resultcount":2,"results":[
-			{"Name":"foo","Version":"1-1","Maintainer":"me","LastModified":1700000000},
+			{"Name":"foo","Version":"1-1","Maintainer":"me","LastModified":1700000000,"Depends":["a>=1"],"MakeDepends":["b"],"CheckDepends":["c"]},
 			{"Name":"bar+baz","Version":"2-1","Maintainer":null,"LastModified":1700000001}],"type":"multiinfo","version":5}`))
 	}))
 	defer srv.Close()
@@ -110,6 +101,9 @@ func TestFetchInfo(t *testing.T) {
 	}
 	if m["foo"].Maintainer != "me" || m["foo"].LastModified != 1700000000 || m["bar+baz"].Maintainer != "" || len(m) != 2 {
 		t.Fatalf("got %v", m)
+	}
+	if got := m["foo"].deps(); !reflect.DeepEqual(got, []string{"a>=1", "b", "c"}) {
+		t.Fatalf("deps %v", got)
 	}
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
 	defer bad.Close()

@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/just-os/jos/internal/update"
 )
 
 // Syncer holds the paths and counters of one run.
@@ -29,7 +31,11 @@ type Syncer struct {
 	// Reload reloads Hyprland and returns its config errors. Nil means the
 	// real thing (hyprctl); tests replace it.
 	Reload func() (string, error)
+	// InstallAUR checks and installs AUR packages and returns the skipped ones.
+	// Nil means the real thing; tests replace it.
+	InstallAUR func(names []string) ([]update.Held, error)
 
+	waiting                        []string // AUR packages skipped in this run
 	hyprChanged                    bool
 	changed, ok, skipped, problems int
 }
@@ -431,7 +437,8 @@ func (s *Syncer) applyPackages(steps []step) {
 	}
 	var repo, aur []string
 	for _, p := range missing {
-		if exec.Command("pacman", "-Si", p).Run() == nil {
+		// -Sp also finds a group or a name that an official package provides
+		if exec.Command("pacman", "-Si", p).Run() == nil || exec.Command("pacman", "-Spdd", "--noconfirm", p).Run() == nil {
 			repo = append(repo, p)
 		} else {
 			aur = append(aur, p)
@@ -456,11 +463,30 @@ func (s *Syncer) applyPackages(steps []step) {
 	if len(aur) > 0 {
 		if _, err := exec.LookPath("yay"); err != nil {
 			s.say("fail", "not in the repos and no yay: %s", strings.Join(aur, " "))
-		} else if run("yay", append([]string{"-S", "--needed"}, aur...)...) {
-			s.say("install", "%s (AUR)", strings.Join(aur, " "))
 		} else {
-			s.say("fail", "yay could not install: %s", strings.Join(aur, " "))
+			s.installAUR(aur)
 		}
+	}
+}
+
+// installAUR installs AUR packages after the safety check of jos update. A
+// package that is skipped is still missing, so the next jos sync tries again.
+func (s *Syncer) installAUR(names []string) {
+	install := s.InstallAUR
+	if install == nil {
+		install = update.InstallNew
+	}
+	skipped, err := install(names)
+	for _, h := range skipped {
+		s.waiting = append(s.waiting, h.Name)
+		s.say("skip", "%s (AUR) not installed: %s. A later jos sync tries again.", h.Name, h.Why)
+		names = slices.DeleteFunc(names, func(n string) bool { return n == h.Name })
+	}
+	switch {
+	case err != nil:
+		s.say("fail", "yay could not install: %s", strings.Join(names, " "))
+	case len(names) > 0:
+		s.say("install", "%s (AUR)", strings.Join(names, " "))
 	}
 }
 
@@ -498,6 +524,21 @@ func (s *Syncer) applyHome(steps []step) {
 
 var setupName = regexp.MustCompile(`^\d\d-.*\.sh$`)
 
+// waitsFor returns the skipped AUR package that an extra needs, or "". Its
+// setup would fail, or count as done without having done anything.
+func (s *Syncer) waitsFor(st step) string {
+	if !strings.HasPrefix(st.Name, "extras/") {
+		return ""
+	}
+	txt, _ := readOpt(filepath.Join(st.Dir, "packages"))
+	for _, p := range ParsePackages(txt) {
+		if slices.Contains(s.waiting, p) {
+			return p
+		}
+	}
+	return ""
+}
+
 func (s *Syncer) applySetup(steps []step) {
 	donePath := filepath.Join(s.State, "setup-done")
 	txt, _ := readOpt(donePath)
@@ -514,10 +555,15 @@ func (s *Syncer) applySetup(steps []step) {
 			}
 		}
 		sort.Strings(names)
+		wait := s.waitsFor(st)
 		for _, n := range names {
 			key := st.Name + "/" + n
 			if done[key] {
 				s.say("ok", "setup %s", key)
+				continue
+			}
+			if wait != "" {
+				s.say("skip", "setup %s: runs once %s is installed", key, wait)
 				continue
 			}
 			if s.DryRun {

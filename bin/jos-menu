@@ -58,7 +58,7 @@ job() {
         install) pkgs=$(pacman -Slq | fzf -m --preview 'pacman -Si {}' --preview-window=down:50%:wrap) &&
                  [ -n "$pkgs" ] && sudo pacman -S $pkgs ;;
         aur)     pkgs=$(yay -Slqa | fzf -m --preview 'yay -Si {}' --preview-window=down:50%:wrap) &&
-                 [ -n "$pkgs" ] && yay -S $pkgs ;;
+                 [ -n "$pkgs" ] && jos aur-install $pkgs ;;
         remove)  pkgs=$(pacman -Qqe | fzf -m --preview 'pacman -Qi {}' --preview-window=down:50%:wrap) &&
                  [ -n "$pkgs" ] && sudo pacman -Rns $pkgs ;;
     esac

@@ -123,7 +123,8 @@ prompt stays for another try. Long error messages wrap in the window.
 Not a TUI: a short flow in the terminal. Shows Arch news published since the
 last update (`~/.local/state/just-os/news-seen`; first run: last 30 days),
 asks to go on, runs `sudo pacman -Syu` (snap-pac snapshots before and after)
-and `yay -Sua`, then says whether a reboot is needed (running kernel's modules
+and `yay -S` for the AUR updates that pass the check (changed at least 3 days
+ago, same maintainer, also for new AUR packages they need), then says whether a reboot is needed (running kernel's modules
 gone from `/usr/lib/modules`) and lists firmware updates from fwupd. Flags:
 `--dry-run` (print the update commands, run only the checks), `--news`, `--wait`
 (wait for Enter at the end; the launcher uses it).

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/just-os/jos/internal/update"
 )
 
 func write(t *testing.T, p, content string) {
@@ -414,5 +416,46 @@ func TestReloadHypr(t *testing.T) {
 	s.Sync("")
 	if calls != 3 {
 		t.Error("dry run reloaded")
+	}
+}
+
+// A skipped AUR package does not stop the rest; its extra's setup waits for it.
+func TestSkippedAURPackage(t *testing.T) {
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "pacman"), "#!/bin/sh\n[ -e \""+bin+"/have\" ] && [ \"$1\" = -Qq ]\n")
+	write(t, filepath.Join(bin, "yay"), "#!/bin/sh\n")
+	os.Chmod(filepath.Join(bin, "pacman"), 0o755)
+	os.Chmod(filepath.Join(bin, "yay"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	home, share := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(share, "a/packages"), "young\n")
+	write(t, filepath.Join(share, "a/setup/10-a.sh"), "touch \"$HOME/a\"\n")
+	write(t, filepath.Join(share, "b/packages"), "good\n")
+	write(t, filepath.Join(share, "b/setup/10-b.sh"), "touch \"$HOME/b\"\n")
+	steps := []step{{"extras/a", filepath.Join(share, "a")}, {"extras/b", filepath.Join(share, "b")}}
+	sync := func() (*Syncer, string) {
+		var buf bytes.Buffer
+		s := &Syncer{Home: home, State: filepath.Join(home, "state"), Out: &buf, Now: time.Now,
+			InstallAUR: func(names []string) ([]update.Held, error) {
+				if strings.Join(names, " ") != "young good" {
+					t.Errorf("names %v", names)
+				}
+				return []update.Held{{Name: "young", Why: "changed 1 hour ago"}}, nil
+			}}
+		s.applyPackages(steps)
+		s.applySetup(steps)
+		return s, buf.String()
+	}
+	s, out := sync()
+	if s.problems != 0 || !strings.Contains(out, "young (AUR) not installed: changed 1 hour ago") || !strings.Contains(out, "good (AUR)") {
+		t.Fatalf("%d problems\n%s", s.problems, out)
+	}
+	if fileExists(filepath.Join(home, "a")) || !fileExists(filepath.Join(home, "b")) {
+		t.Fatalf("setup of a must wait, of b must run\n%s", out)
+	}
+	// installed by a later sync: the setup runs then
+	write(t, filepath.Join(bin, "have"), "")
+	if _, out := sync(); !fileExists(filepath.Join(home, "a")) {
+		t.Fatalf("setup of a did not run later\n%s", out)
 	}
 }
