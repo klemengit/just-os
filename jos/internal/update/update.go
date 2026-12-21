@@ -109,9 +109,7 @@ func update(dry, newsOnly bool) int {
 	}
 	if have("yay") {
 		heading("AUR")
-		if err := run(dry, "yay", "-Sua"); err != nil {
-			say("", style.Yellow, "AUR update failed: "+err.Error())
-		}
+		updateAUR(dry)
 	}
 	if !dry && len(items) > 0 {
 		_ = saveSeen(items[0].Date) // news up to this one has been shown
