@@ -79,8 +79,9 @@ stick) and run `just-os/dist/jos install`. Without `dist/`, run
 screen is optional and goes on without one. Join eduroam afterwards with
 `jos wifi`, and run `jos update` once, because the packages are the versions of
 the day the ISO was made. jos-home is applied at the first login, once online.
-The ISO contains the claude-code and Brave binaries: keep it for yourself and
-do not publish it.
+The ISO contains the Brave binary: keep it for yourself and do not publish it.
+It does not contain Claude Code: the install downloads it when online (offline,
+run Anthropic's installer later; the install prints the command).
 
 **First login and GitHub.** just-os and your jos-home can be private GitHub
 repos, and the installer runs before you are logged in to GitHub. If its clone

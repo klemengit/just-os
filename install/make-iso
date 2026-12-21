@@ -18,7 +18,7 @@
 # out/offline; run it yourself first when not using sudo), just-os.bundle (a git
 # bundle of the commit being shipped, for jos self-update), built (the time the
 # package set was made) and all of dist/, the AUR packages included. These
-# contain claude-code and Brave binaries: for own use, do not publish it. The
+# contain the Brave binary (not Claude Code, which the install downloads): for own use, do not publish it. The
 # boot entry gets copytoram=n: the packages are read from the stick when they
 # are installed, never copied into RAM. The work folder needs about 7 GB.
 set -eu

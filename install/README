@@ -5,7 +5,8 @@ only writes a file whose content differs and only enables what is not enabled.
 /usr/local/bin, a few files in /etc) and the home/ starter files the user does
 not have yet; the jos binary is not part of it (jos-install installs it).
 10-packages.sh installs config/packages, 11-aur.sh config/packages-aur
-(built with makepkg as the desktop user). On an update, 00-files.sh runs
+(built with makepkg as the desktop user), 12-claude-code.sh Claude Code (Anthropic's
+installer, as the desktop user; it updates itself). On an update, 00-files.sh runs
 new-packages.sh, which installs only packages added to those lists since the
 last update, so defaults the user removed stay removed. Steps that set up something for the
 desktop user take the user from JOS_USER, else from SUDO_USER. lib.sh holds
@@ -84,7 +85,7 @@ machine. On a dev machine run
 before make-iso, or before copying the repo to the stick. It writes dist/ (git-ignored): the jos
 binary, the AUR package limine-snapper-sync (build: gradle, a GraalVM download,
 about 3 min and 9 GB RAM, capped at 10G), the packages of config/packages-aur
-(makepkg; claude-code and Brave are binary repackages, about 370 MB; each is
+(makepkg; Brave is a binary repackage, about 200 MB; it is
 rebuilt only for a new version; JOS_AUR_MEM caps them, 4G) and dist/MANIFEST
 with checksums. `sh install/make-dist aur` builds only the AUR packages, `lss`
 only limine-snapper-sync, `--force` rebuilds; JOS_DIST puts dist/ elsewhere.
@@ -134,7 +135,8 @@ than a week behind the day the ISO was made, jos-install sets it to that day.
 A clock far in the future is not corrected; set it with timedatectl.
 
 The ISO has the package versions of the day it was made: run jos update once
-online. It contains the claude-code and Brave binaries, so it is for your own
-use and must not be published. Tests without root: sh tests/offline/run (checks
+online. It contains the Brave binary, so it is for your own
+use and must not be published. It has no Claude Code: 12-claude-code.sh
+downloads it with Anthropic's installer when online. Tests without root: sh tests/offline/run (checks
 every package name the steps can ask for, and for each kind of machine that its
 closure is in out/offline).

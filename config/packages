@@ -91,5 +91,5 @@ lazygit
 btop
 rsync
 tmux
-# Apps: coding agent (Claude Code and the web browser are in packages-aur)
+# Apps: coding agent (the web browser is in packages-aur; Claude Code is installed by install/12-claude-code.sh)
 opencode

@@ -115,7 +115,7 @@ extra_files=$(comm -13 "$tmp/dbfiles" "$tmp/folderfiles" | head -n 3)
 
 # the runtime dependencies of the ready-made packages (dist/)
 dist=${JOS_DIST:-$src/dist}
-[ -n "${JOS_DIST:-}" ] || grep -q claude-code "$dist/MANIFEST" 2>/dev/null || { [ -f "$src/work/dist/MANIFEST" ] && dist=$src/work/dist; }
+[ -n "${JOS_DIST:-}" ] || grep -q brave-origin-bin "$dist/MANIFEST" 2>/dev/null || { [ -f "$src/work/dist/MANIFEST" ] && dist=$src/work/dist; }
 : > "$tmp/distdeps"
 if [ -f "$dist/MANIFEST" ]; then
     awk '$3 != "jos" {print $2}' "$dist/MANIFEST" | while read -r f; do

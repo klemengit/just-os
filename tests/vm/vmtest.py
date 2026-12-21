@@ -659,7 +659,7 @@ class Test:
         r.check(G, "normal mirrors are back, nothing points at the stick",
                 "Server = https://" in out and "file://" not in out and "No such file" in out
                 and "conf:" not in out and "fstab:" not in out, out)
-        rc, out = self.ssh("pacman -Q yay-bin claude-code brave-origin-bin omasnap-bin limine-snapper-sync")
+        rc, out = self.ssh("pacman -Q yay-bin brave-origin-bin omasnap-bin limine-snapper-sync")
         r.check(G, "the AUR packages are installed", rc == 0, out)
         rc, out = self.ssh("cd ~/.local/share/just-os && git remote get-url origin && git log -1 --format=%h && "
                            "git status --short --branch")
