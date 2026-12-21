@@ -19,7 +19,7 @@ if ! grep -q '"modules-right"' "$f"; then
     awk -v d="$d" '
         /"include"/ && !done {
             print "  // Bar layout: reorder or remove modules; this replaces the default lists."
-            print "  // Keep the clock centred: for each icon left of the clock, add one \"custom/pad\" right of it."
+            print "  // Icons next to custom/fill sit against the clock; the clock stays centred."
             while ((getline l < d) > 0) if (l ~ /^[ \t]*"modules-(left|center|right)"/) print l
             done = 1
         }

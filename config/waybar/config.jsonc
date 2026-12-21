@@ -5,10 +5,14 @@
   "layer": "top",
   "position": "top",
   "height": 24,
-  "modules-left": ["hyprland/workspaces"],
-  // Clock centred: one invisible custom/pad right of it for each icon left of it.
-  "modules-center": ["custom/idle", "custom/nightlight", "clock", "custom/pad", "custom/pad"],
-  "modules-right": ["custom/nosleep", "tray", "custom/agents", "custom/vpn", "bluetooth", "network", "wireplumber", "backlight", "custom/recording", "battery"],
+  // Four places: after the workspaces, left of the clock (after custom/fill), right of
+  // the clock (before custom/fill), at the right end. The clock stays centred; a hidden
+  // icon leaves no gap.
+  "expand-left": true,
+  "expand-right": true,
+  "modules-left": ["hyprland/workspaces", "custom/fill", "custom/idle", "custom/nightlight"],
+  "modules-center": ["clock"],
+  "modules-right": ["custom/updates", "custom/fill", "custom/nosleep", "tray", "custom/agents", "custom/vpn", "bluetooth", "network", "wireplumber", "backlight", "custom/recording", "battery"],
 
   // Global workspaces: every bar shows the same ids, 1-5 always plus any other that exists.
   // Do not add "active"/"visible"/"empty" keys or format-icons: they replace the label.
@@ -63,7 +67,8 @@
     "on-click": "jos-record --stop"
   },
   // An invisible icon, as wide as one bar icon; see style.css (keeps the clock centred).
-  "custom/pad": { "format": "󰅶", "tooltip": false },
+  // Empty space that stretches: pushes the icons next to it against the clock.
+  "custom/fill": { "format": " ", "expand": true, "tooltip": false },
   "custom/idle": {
     "exec": "jos-idle --status",
     "return-type": "json",
@@ -88,11 +93,19 @@
   },
   // Shown only while a USB drive is plugged in; udev sends signal 12 (install/70-drives.sh).
   "custom/drives": {
-    "exec": "jos drives --status --keep-space",
+    "exec": "jos drives --status",
     "return-type": "json",
     "interval": "once",
     "signal": 12,
     "on-click": "jos-popup jos drives"
+  },
+  // Shown only while package updates wait (jos-updates); `jos update` sends signal 14 when done.
+  "custom/updates": {
+    "exec": "jos-updates",
+    "return-type": "json",
+    "interval": 3600,
+    "signal": 14,
+    "on-click": "jos-popup jos update --wait"
   },
   "custom/agents": {
     "exec": "jos agents --status",

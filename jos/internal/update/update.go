@@ -121,6 +121,9 @@ func update(dry, newsOnly bool) int {
 	heading("After the update")
 	rebootCheck()
 	firmwareCheck(dry)
+	if !dry {
+		_ = exec.Command("pkill", "-RTMIN+14", "-x", "waybar").Run() // refresh the bar's updates icon
+	}
 	return 0
 }
 

@@ -1,0 +1,24 @@
+#!/bin/sh
+# jos-updates: Waybar JSON for the custom/updates module. Shows an icon when
+# package updates wait (checkupdates, no root; the count is in the tooltip).
+# With none, or when the check fails, the module is hidden.
+# Bar module signal: RTMIN+14 (sent by `jos update`).
+# The class is "kernel" when a kernel package is in the list.
+out=$(checkupdates 2>&1)
+rc=$?
+if [ "$rc" -eq 2 ] || { [ "$rc" -eq 0 ] && [ -z "$out" ]; }; then
+    echo '{"text":""}'
+    exit 0
+fi
+if [ "$rc" -ne 0 ]; then
+    jq -cn --arg e "$out" '{text: "", tooltip: ("Update check failed: " + $e)}'
+    exit 0
+fi
+printf '%s\n' "$out" | jq -cRs '
+    split("\n") | map(select(length > 0) | split(" ")) as $p
+    | ($p | map(select(.[0] | IN("linux", "linux-lts", "linux-zen", "linux-hardened")))) as $k
+    | {text: "󰚰",
+       class: (if ($k | length) > 0 then "kernel" else "updates" end),
+       tooltip: ([ ($p | length | tostring) + " updates" ]
+                 + ($k | map("Kernel: " + .[0] + " " + .[1] + " → " + .[3]))
+                 + ["Click: jos update"] | join("\n"))}'
