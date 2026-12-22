@@ -25,6 +25,7 @@ window#waybar { background: #1a1b26; color: #c0caf5; }
 #custom-nosleep.on { padding: 0 10px; margin: 2px 4px; border-radius: 6px; background: #f7768e; color: #1a1b26; }
 #custom-updates { padding: 0 10px; }
 #custom-updates.kernel { color: #e0af68; }
+#custom-top { padding: 0 10px; }
 #custom-agents { padding: 0 10px; }
 #custom-agents.none { color: #565f89; }
 #custom-agents.warn { color: #e0af68; }
