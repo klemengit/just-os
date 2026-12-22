@@ -312,7 +312,7 @@ func (s *Sys) Snapshot() (State, error) {
 	fmt.Sscan(read("/proc/loadavg"), &st.CPU.Load1, &st.CPU.Load5, &st.CPU.Load15)
 	st.Intel = intelGPU()
 	st.Nvidia = s.nvidia("/sys/bus/pci/devices")
-	if g := st.Nvidia; g != nil && g.Known {
+	if g := st.Nvidia; g != nil && g.Known && g.Temp > 0 { // 0 while the card wakes up
 		st.Temps = append(st.Temps, Temp{"NVIDIA", float64(g.Temp)})
 	}
 

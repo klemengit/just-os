@@ -246,7 +246,11 @@ func nvidiaText(n Nvidia) string {
 	case !n.Known:
 		return "awake, no reading"
 	}
-	return fmt.Sprintf("%d%% busy, memory %d of %d MiB, %d°C", n.Util, n.MemUsed, n.MemTotal, n.Temp)
+	s := fmt.Sprintf("%d%% busy, memory %d of %d MiB", n.Util, n.MemUsed, n.MemTotal)
+	if n.Temp > 0 { // 0 while the card wakes up
+		s += fmt.Sprintf(", %d°C", n.Temp)
+	}
+	return s
 }
 
 func usageColor(pct float64) col {
