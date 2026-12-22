@@ -103,16 +103,34 @@ pick() {
 }
 
 # close KIND ID NAME: ask it to end, as closing it by hand would; never by force.
+# tree PID: PID and all its descendants.
+tree() {
+    ps -e -o pid=,ppid= | awk -v root="$1" '
+        { kids[$2] = kids[$2] " " $1 }
+        END { q = root; while (q != "") { split(q, a, " "); q = ""
+                for (i in a) { print a[i]; q = q kids[a[i]] } } }'
+}
+
+# alive PID...: true while any of them runs.
+alive() {
+    for p; do kill -0 "$p" 2>/dev/null && return 0; done
+    return 1
+}
+
 close() {
     case $1 in
         terminal) hc kill "$2" >/dev/null 2>&1 ;;
         service)  systemctl --user stop "$2" ;;
         app)      # still the same program? (the list may have been open for a while)
             [ "$(awk '/^Name:/ { print $2 }' "/proc/$2/status" 2>/dev/null)" = "$3" ] || exit 0
-            kill "$2" 2>/dev/null
+            # The whole tree: the listed process may be a launcher whose memory is
+            # really its children's (brave-origin starts brave), and killing only
+            # the launcher leaves the program running.
+            pids=$(tree "$2")
+            kill $pids 2>/dev/null
             n=0
-            while [ $n -lt 10 ] && kill -0 "$2" 2>/dev/null; do sleep 0.5; n=$((n + 1)); done
-            ! kill -0 "$2" 2>/dev/null ;;
+            while [ $n -lt 10 ] && alive $pids; do sleep 0.5; n=$((n + 1)); done
+            ! alive $pids ;;
     esac || { notify-send -a jos-memory "$3 did not close" "It may be asking something, or has to be closed by hand."; return; }
     sleep 1
     level
