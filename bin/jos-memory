@@ -1,7 +1,8 @@
 #!/bin/sh
 # jos-memory: warn before memory runs out, and close what uses it.
 #   jos-memory         watch (started by Hyprland): an urgent notification when
-#                      little RAM and swap is left; a click on it opens the list
+#                      swap is filling up (under 40 % free) or little RAM and
+#                      swap is left; a click on it opens the list
 #   jos-memory pick    the list, biggest first: Enter closes the chosen one
 #   jos-memory list    print the list: MB, kind, id, name, windows (tabs between)
 # Nothing is closed by itself. JOS_MEMINFO (default /proc/meminfo) and
@@ -118,12 +119,28 @@ close() {
     notify-send -a jos-memory "Closed $3" "Free now: $avail % of memory, $swap % of swap."
 }
 
+# The three biggest Claude Code sessions (own RAM plus swap, as in list), by project folder.
+claudes() {
+    for p in $(pgrep -x -u "$(id -u)" claude); do
+        dir=$(readlink "/proc/$p/cwd" 2>/dev/null) || continue
+        awk -v dir="${dir##*/}" '/^RssAnon:|^VmSwap:/ { kb += $2 }
+            END { printf "%d\t%s\n", kb / 1024, dir }' "/proc/$p/status" 2>/dev/null
+    done | sort -rn | head -3 |
+        awk -F'\t' '{ printf "%s%s %.1f GB", (NR > 1 ? ", " : "Claude: "), $2, $1 / 1024 }'
+}
+
+# warn TITLE
 warn() {
+    title=$1
     top=$(list | head -3 | awk -F'\t' '{ printf "%s%s %.1f GB", (NR > 1 ? ", " : ""), $4, $1 / 1024 }')
+    sessions=$(claudes)
+    [ -z "$sessions" ] || top="$top
+$sessions
+Restart a long one (/exit, claude --resume): keeps the chat, frees memory."
     # Waits for the click, so in the background.
     ( exec 9>&-
       [ "$(notify-send -a jos-memory -u critical -t 0 -h string:x-canonical-private-synchronous:jos-memory \
-          -A default='Close something' "Memory is almost full" "$top
+          -A default='Close something' "$title" "$top
 Click to choose what to close.")" = default ] && exec "$0" pick ) &
 }
 
@@ -131,22 +148,28 @@ case $1 in
     list) list; exit ;;
     pick) pick; exit ;;
     '') ;;
-    *) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac
 
 # One copy only.
 exec 9> "${XDG_RUNTIME_DIR:-/tmp}/jos-memory.lock"
 flock -n 9 || exit 0
 
-warned=
+warned= urgent=
 while :; do
     level
-    # Swap alone may be full for days without harm, so both count. Below 8 %
-    # free memory it is urgent whatever the swap.
+    # Little RAM with little swap, or below 8 % free memory whatever the swap,
+    # is urgent. Before that, swap (zram) under 40 % free warns once: the urgent
+    # one still follows. Re-armed with a margin, so it does not flap.
     if [ $avail -lt 8 ] || { [ $avail -lt 20 ] && [ $swap -lt 20 ]; }; then
-        [ -n "$warned" ] || { warned=1; warn; }
-    elif [ $avail -ge 25 ]; then
-        warned=
+        [ -n "$urgent" ] || { urgent=1 warned=1; warn "Memory is almost full"; }
+    else
+        [ $avail -lt 25 ] || urgent=
+        if [ "$st" -gt 0 ] && [ $swap -lt 40 ]; then
+            [ -n "$warned" ] || { warned=1; warn "Memory is filling up"; }
+        elif [ $avail -ge 25 ] && { [ "$st" -eq 0 ] || [ $swap -ge 50 ]; }; then
+            warned=
+        fi
     fi
     sleep "$interval" 9>&-
 done

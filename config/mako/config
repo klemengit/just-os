@@ -32,6 +32,9 @@ history=0
 [app-name=jos-memory]
 border-color=#f7768e
 layer=overlay
+# room for the list of what uses memory (the default cuts off at 100 px)
+width=420
+height=250
 
 [app-name=jos-battery]
 border-color=#f7768e

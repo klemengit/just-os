@@ -128,8 +128,9 @@ Rare actions have no key; find them in the launcher (for example "Record audio":
 
 A few things run by themselves: a notification warns at 20 % and 10 % battery
 (`jos-battery`, it only warns and never suspends), another one before memory
-runs out (`jos-memory`; click it, or choose "Free memory" in the launcher, to
-pick what to close), and the volume, microphone
+runs out (`jos-memory`: when under 40 % of swap is free, and again when it is
+almost full; it names the biggest Claude Code sessions; click it, or choose
+"Free memory" in the launcher, to pick what to close), and the volume, microphone
 and brightness keys show a small bar (`jos-osd`, a mako notification that
 replaces the last one). Mako settings go in `~/.config/mako/config`, below its
 `include` line.
