@@ -105,10 +105,12 @@ CONF
 done
 
 # Environment of programs systemd starts. Without the session type, Chromium runs
-# through XWayland there (blurry on scaled screens).
+# through XWayland there (blurry on scaled screens). Without the desktop name, a
+# portal that a login service wakes before Hyprland ignores hyprland-portals.conf.
 put /etc/environment.d/50-just-os.conf <<'CONF'
 PATH=$PATH:$HOME/.local/bin
 XDG_SESSION_TYPE=wayland
+XDG_CURRENT_DESKTOP=Hyprland
 CONF
 
 # Dark scheme as the system dconf default
