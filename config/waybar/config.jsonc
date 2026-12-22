@@ -12,7 +12,7 @@
   "expand-right": true,
   "modules-left": ["hyprland/workspaces", "custom/fill", "custom/idle", "custom/nightlight"],
   "modules-center": ["clock"],
-  "modules-right": ["custom/updates", "custom/fill", "custom/nosleep", "tray", "custom/agents", "custom/top", "custom/vpn", "bluetooth", "network", "wireplumber", "backlight", "custom/recording", "battery"],
+  "modules-right": ["custom/updates", "custom/fill", "custom/nosleep", "tray", "custom/agents", "custom/vpn", "bluetooth", "network", "wireplumber", "backlight", "custom/recording", "battery"],
 
   // Global workspaces: every bar shows the same ids, 1-5 always plus any other that exists.
   // Do not add "active"/"visible"/"empty" keys or format-icons: they replace the label.
@@ -107,6 +107,7 @@
     "signal": 14,
     "on-click": "jos-popup jos update --wait"
   },
+  // Not in the bar by default; add "custom/top" to modules-right in ~/.config/waybar/config.jsonc to show it.
   "custom/top": {
     "format": "󰍛",
     "tooltip-format": "System monitor (Super+Ctrl+S)",
