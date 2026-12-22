@@ -147,26 +147,71 @@ func fakeTools(t *testing.T, qua, qm string) (log func() string) {
 	}
 }
 
-func TestUpdateAUR(t *testing.T) {
+func TestGatherAUR(t *testing.T) {
 	log := fakeTools(t, `good 1-1 -> 2-1\nbad 1-1 -> 2-1\nign 1-1 -> 2-1 [ignored]\n`, `good 2-1\nbad 1-1\nlocal 1-1\n`)
 	saveMaintainers(map[string]string{"good": "a", "bad": "before"})
 	f := &fakeAUR{pkgs: aurSet(pkg("good", old), pkg("bad", old), pkg("ign", old))}
-	f.checker().updateAUR(true)
-	if len(f.asked) != 0 || log() != "" {
+	p, ok := f.checker().gatherAUR(true)
+	if !ok || len(f.asked) != 0 || log() != "" {
 		t.Fatalf("dry run asked %v, ran %q", f.asked, log())
 	}
-	f.checker().updateAUR(false)
-	if log() != "-S aur/good" {
-		t.Fatalf("yay ran with %q", log())
+	p, ok = f.checker().gatherAUR(false)
+	if !ok || !reflect.DeepEqual(p.ok, []string{"good"}) || !reflect.DeepEqual(heldNames(p.held), []string{"bad"}) {
+		t.Fatalf("ok %v, held %v", p.ok, p.held)
 	}
-	if m := loadMaintainers(); m["bad"] != "before" || m["good"] != "a" {
-		t.Fatalf("maintainers %v", m)
+	if log() != "" {
+		t.Fatalf("gathering must install nothing, yay ran with %q", log())
 	}
-	// no network: default no, nothing runs
-	f.err = errors.New("offline")
-	f.checker().updateAUR(false)
-	if log() != "-S aur/good" {
-		t.Fatalf("offline: yay ran with %q", log())
+	if m := marksFor(p.ps, p.ok); !reflect.DeepEqual(m, []bool{true, false}) {
+		t.Fatalf("marks %v", m)
+	}
+}
+
+func TestApplyChoice(t *testing.T) {
+	marks := []bool{true, false, true}
+	tests := []struct {
+		in   string
+		want []bool
+		done bool
+		bad  string
+	}{
+		{"", []bool{true, false, true}, true, ""},
+		{"n", []bool{false, false, false}, true, ""},
+		{"1 2", []bool{false, true, true}, false, ""},
+		{"2,3", []bool{true, true, false}, false, ""},
+		{"1 1", []bool{true, false, true}, false, ""},
+		{"4", []bool{true, false, true}, false, "4"},
+		{"1 x", []bool{true, false, true}, false, "x"},
+	}
+	for _, tc := range tests {
+		got, done, bad := applyChoice(tc.in, marks)
+		if !reflect.DeepEqual(got, tc.want) || done != tc.done || bad != tc.bad {
+			t.Errorf("%q: got %v %v %q", tc.in, got, done, bad)
+		}
+	}
+	if !reflect.DeepEqual(marks, []bool{true, false, true}) {
+		t.Error("the input marks must not change")
+	}
+	ps := []pending{{"a", "1", "2"}, {"b", "1", "2"}, {"c", "1", "2"}}
+	if got := chosenNames(ps, marks); !reflect.DeepEqual(got, []string{"a", "c"}) {
+		t.Errorf("chosen %v", got)
+	}
+	nc := notChosen(ps, []string{"a"}, []Held{{"b", "x"}})
+	if !reflect.DeepEqual(heldNames(nc), []string{"b", "c"}) {
+		t.Errorf("notChosen %v", nc)
+	}
+}
+
+func TestCommandLines(t *testing.T) {
+	if got := strings.Join(pacmanArgs(), " "); got != "sudo pacman -Syu --noconfirm" {
+		t.Error(got)
+	}
+	want := "yay -S --noconfirm --answerdiff None --answerclean None --answeredit None --removemake aur/a aur/b"
+	if got := strings.Join(yayArgs([]string{"a", "b"}), " "); got != want {
+		t.Error(got)
+	}
+	if got := summary(3, 1, true, true); got != "3 repo, 1 AUR, firmware (restart to finish it)" {
+		t.Error(got)
 	}
 }
 

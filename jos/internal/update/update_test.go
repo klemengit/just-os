@@ -1,6 +1,8 @@
 package update
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,5 +30,29 @@ func TestFeedSince(t *testing.T) {
 	}
 	if len(since(items, items[0].Date)) != 0 {
 		t.Error("the item at the seen date must not show again")
+	}
+}
+
+func TestKeepSudo(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte("#!/bin/sh\necho \"$*\" >> "+log+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	old := sudoEvery
+	sudoEvery = 20 * time.Millisecond
+	defer func() { sudoEvery = old }()
+	stop := keepSudo()
+	time.Sleep(150 * time.Millisecond)
+	stop()
+	b, _ := os.ReadFile(log)
+	n := strings.Count(string(b), "-n -v")
+	if n < 2 {
+		t.Fatalf("keep-alive ran %d times", n)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if b2, _ := os.ReadFile(log); len(b2) != len(b) {
+		t.Error("keep-alive kept running after stop")
 	}
 }

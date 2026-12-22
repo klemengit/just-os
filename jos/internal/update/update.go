@@ -1,10 +1,12 @@
-// Package update is `jos update`: Arch news, then pacman and AUR updates
-// (snap-pac takes the snapshots), then reboot and firmware checks.
+// Package update is `jos update`: Arch news, then all questions (AUR choice,
+// firmware), then pacman and AUR updates without prompts (snap-pac takes the
+// snapshots), then reboot check, firmware and a notification.
 package update
 
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -91,38 +93,189 @@ func update(dry, newsOnly bool) int {
 	if newsOnly {
 		return 0
 	}
+	// 2. Gather what is pending, and ask every question, before anything runs.
+	heading("Pending updates")
+	repo, repoErr := checkRepo()
+	switch {
+	case repoErr != nil:
+		say("", style.Yellow, "Could not list the repo updates ("+repoErr.Error()+"); pacman will check itself.")
+	case len(repo) == 0:
+		say("", style.Green, "No repo updates.")
+	default:
+		say("", style.Yellow, fmt.Sprintf("%d repo updates:", len(repo)))
+		for _, l := range repo {
+			fmt.Println("   " + l)
+		}
+	}
+	var plan aurPlan
+	chosen := []string(nil)
+	if have("yay") {
+		var ok bool
+		if plan, ok = newChecker().gatherAUR(dry); ok && len(plan.ps) > 0 {
+			chosen = chooseAUR(plan, dry)
+		}
+	}
+	fw := firmwarePending()
+	doFirmware := false
+	if len(fw) > 0 {
+		say("", style.Yellow, "Firmware updates:")
+		for _, l := range fw {
+			fmt.Println("   " + l)
+		}
+		// Some updates (e.g. the BIOS) reboot the machine and need AC power.
+		doFirmware = !dry && ask("Install firmware at the end? It may need a restart; plug in power first.")
+	}
+
+	repoNone := repoErr == nil && len(repo) == 0
+	if repoNone && len(chosen) == 0 && !doFirmware {
+		fmt.Println()
+		say("", style.Green, "Nothing to update.")
+		if len(fw) > 0 {
+			fmt.Println(muted("Firmware later: jos update again, or fwupdmgr update."))
+		}
+		return 0
+	}
 	fmt.Println()
-	if !ask("Update now?") {
+	if !dry && !ask("Update now?") {
 		return 0
 	}
 
-	// 2. Packages. snap-pac snapshots the system before and after pacman runs.
+	// sudo asks for the password once; a background loop keeps it valid.
+	if !dry {
+		cmd := exec.Command("sudo", "-v") // asks for the password, once
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			say("", style.Red, "sudo failed: "+err.Error())
+			notify("Update failed", "Step: sudo password", true)
+			return 1
+		}
+		stop := keepSudo()
+		defer stop()
+	}
+	fmt.Println(muted("From here on nothing more is asked."))
+
+	// 3. Packages. snap-pac snapshots the system before and after pacman runs.
 	heading("Packages")
 	if hooks, _ := filepath.Glob("/usr/share/libalpm/hooks/*snap-pac*"); len(hooks) > 0 {
 		fmt.Println(muted("A snapshot is taken before and after (snap-pac); an older one can be booted from the boot menu."))
 	} else {
 		say("", style.Yellow, "No snapshots: snap-pac is not installed.")
 	}
-	if err := run(dry, "sudo", "pacman", "-Syu"); err != nil {
+	pa := pacmanArgs()
+	if err := run(dry, pa[0], pa[1:]...); err != nil {
 		say("", style.Red, "pacman failed: "+err.Error())
+		notify("Update failed", "Step: pacman", true)
 		return 1
 	}
-	if have("yay") {
+	aurFailed := false
+	if len(chosen) > 0 {
 		heading("AUR")
-		newChecker().updateAUR(dry)
+		ya := yayArgs(chosen)
+		// by name, so nothing else that became pending meanwhile comes along
+		if err := run(dry, ya[0], ya[1:]...); err != nil {
+			say("", style.Yellow, "AUR update failed: "+err.Error())
+			aurFailed = true
+		}
+		if !dry {
+			recordInstalled(plan.l.info, notChosen(plan.ps, chosen, plan.held))
+		}
 	}
 	if !dry && len(items) > 0 {
 		_ = saveSeen(items[0].Date) // news up to this one has been shown
 	}
 
-	// 3. Reboot and firmware checks
+	// 4. Reboot check, firmware (if chosen)
 	heading("After the update")
-	rebootCheck()
-	firmwareCheck(dry)
+	reboot := rebootCheck()
+	fwFailed := false
+	if doFirmware {
+		if err := run(dry, "fwupdmgr", "update", "--assume-yes", "--no-reboot-check"); err != nil {
+			say("", style.Yellow, "Firmware update failed: "+err.Error())
+			fwFailed = true
+		}
+	}
 	if !dry {
 		_ = exec.Command("pkill", "-RTMIN+14", "-x", "waybar").Run() // refresh the bar's updates icon
 	}
+
+	// 5. Tell the user, who may have walked away.
+	switch {
+	case aurFailed || fwFailed:
+		step := "AUR"
+		if !aurFailed {
+			step = "firmware"
+		}
+		if !dry {
+			notify("Update failed", "Step: "+step+" (the rest was done)", true)
+		}
+		return 1
+	}
+	if !dry {
+		notify("Update done", summary(len(repo), len(chosen), doFirmware, reboot), false)
+	}
 	return 0
+}
+
+// summary is the short text of the final notification.
+func summary(repo, aur int, fw, reboot bool) string {
+	parts := []string{fmt.Sprintf("%d repo, %d AUR", repo, aur)}
+	if fw {
+		parts = append(parts, "firmware (restart to finish it)")
+	}
+	if reboot && !fw {
+		parts = append(parts, "restart needed")
+	}
+	return strings.Join(parts, ", ")
+}
+
+// notify shows a desktop notification; a missing notify-send is ignored.
+func notify(title, body string, critical bool) {
+	if !have("notify-send") {
+		return
+	}
+	args := []string{"-a", "jos update", "-t", "0"} // stays until clicked: the user may be away
+	if critical {
+		args = []string{"-a", "jos update", "-u", "critical"}
+	}
+	_ = exec.Command("notify-send", append(args, title, body)...).Run()
+}
+
+// keepSudo renews the sudo timestamp every minute until the returned func is called.
+func keepSudo() (stop func()) {
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		t := time.NewTicker(sudoEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				_ = exec.Command("sudo", "-n", "-v").Run()
+			}
+		}
+	}()
+	return func() { close(done); <-finished }
+}
+
+var sudoEvery = 60 * time.Second
+
+// checkRepo lists the repo updates ("name old -> new") without sudo.
+func checkRepo() ([]string, error) {
+	if !have("checkupdates") {
+		return nil, fmt.Errorf("checkupdates missing, install pacman-contrib")
+	}
+	out, err := exec.Command("checkupdates").Output()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == 2 {
+		return nil, nil // none
+	}
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSpace(string(out)), "\n"), nil
 }
 
 func fileExists(p string) bool {
@@ -132,15 +285,15 @@ func fileExists(p string) bool {
 
 // rebootCheck: pacman removes the modules of the replaced kernel, so a missing
 // /usr/lib/modules/<running> means a new kernel waits for a reboot.
-func rebootCheck() {
+func rebootCheck() bool {
 	out, err := exec.Command("uname", "-r").Output()
 	if err != nil {
-		return
+		return false
 	}
 	running := strings.TrimSpace(string(out))
 	if fileExists(filepath.Join("/usr/lib/modules", running)) {
 		say("", style.Green, "No reboot needed (kernel "+running+").")
-		return
+		return false
 	}
 	var inst []string
 	if es, err := os.ReadDir("/usr/lib/modules"); err == nil {
@@ -151,17 +304,18 @@ func rebootCheck() {
 		}
 	}
 	say("", style.Yellow, "Reboot needed: running kernel "+running+", installed "+strings.Join(inst, ", ")+".")
+	return true
 }
 
-// firmwareCheck lists firmware updates from fwupd and offers to install them.
-// Failures only print a note.
-func firmwareCheck(dry bool) {
+// firmwarePending lists firmware updates from fwupd ("name old → new"). It
+// installs nothing. Failures only print a note.
+func firmwarePending() []string {
 	if !have("fwupdmgr") {
-		return
+		return nil
 	}
 	if !firmwareListLoaded() {
 		say("", style.Yellow, "Firmware list not downloaded yet; fwupd-refresh.timer gets it daily, or run: fwupdmgr refresh")
-		return
+		return nil
 	}
 	out, err := exec.Command("fwupdmgr", "get-updates", "--json", "--no-unreported-check", "--no-metadata-check").Output()
 	var r struct {
@@ -175,7 +329,7 @@ func firmwareCheck(dry bool) {
 		if err != nil {
 			fmt.Println(muted("Firmware: no check possible (" + err.Error() + ")."))
 		}
-		return
+		return nil
 	}
 	var lines []string
 	for _, d := range r.Devices {
@@ -185,20 +339,8 @@ func firmwareCheck(dry bool) {
 	}
 	if len(lines) == 0 {
 		say("", style.Green, "Firmware is up to date.")
-		return
 	}
-	say("", style.Yellow, "Firmware updates:")
-	for _, l := range lines {
-		fmt.Println("   " + l)
-	}
-	// Some updates (e.g. the BIOS) reboot the machine and need AC power.
-	if !ask("Install firmware now? It may reboot; plug in power first.") {
-		fmt.Println(muted("Later: jos update again, or fwupdmgr update."))
-		return
-	}
-	if err := run(dry, "fwupdmgr", "update"); err != nil {
-		say("", style.Yellow, "Firmware update failed: "+err.Error())
-	}
+	return lines
 }
 
 // firmwareListLoaded reports whether the LVFS list was downloaded at least once.

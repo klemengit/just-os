@@ -165,7 +165,7 @@ The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
   them, write `~/.config/just-os/clocks`, one city per line, `Name = Area/City`
   or just `Area/City` (`#` starts a comment). The file replaces the list, in
   the order you write it. A zone unknown to the system shows "unknown zone".
-- `jos update`: shows the Arch news, then updates pacman and AUR packages, and
+- `jos update`: shows the Arch news, asks all questions (AUR choice, firmware) first, then updates pacman and AUR packages without waiting, and
   checks for firmware updates and needed reboots.
 - `jos extras`: lists the optional software and installs or removes it (`/` to
   search). Removal keeps packages that something else still needs.

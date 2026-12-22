@@ -120,14 +120,30 @@ prompt stays for another try. Long error messages wrap in the window.
 
 ## jos update
 
-Not a TUI: a short flow in the terminal. Shows Arch news published since the
-last update (`~/.local/state/just-os/news-seen`; first run: last 30 days),
-asks to go on, runs `sudo pacman -Syu` (snap-pac snapshots before and after)
-and `yay -S` for the AUR updates that pass the check (changed at least 3 days
-ago, same maintainer, also for new AUR packages they need), then says whether a reboot is needed (running kernel's modules
-gone from `/usr/lib/modules`) and lists firmware updates from fwupd. Flags:
-`--dry-run` (print the update commands, run only the checks), `--news`, `--wait`
-(wait for Enter at the end; the launcher uses it).
+Not a TUI: a short flow in the terminal. All questions come first, then the
+update runs to the end without waiting, and a desktop notification says "Update
+done" (counts, "restart needed") or "Update failed" (the step).
+
+1. Arch news published since the last update (`~/.local/state/just-os/news-seen`;
+   first run: last 30 days).
+2. Pending updates, found without sudo: repo packages (`checkupdates`, listed
+   only), AUR packages (`yay -Qua`, with the AUR check: changed at least 3 days
+   ago, same maintainer, also for new AUR packages they need; questions about
+   risky ones, default No) and firmware (fwupd).
+3. A numbered list of the AUR packages, each `[x]` or `[ ]` (held-back ones start
+   unmarked). Enter takes it as marked, numbers (`1 3`) toggle and show the list
+   again, `n` takes none. Unchosen packages wait for the next update.
+4. If firmware is pending: "Install firmware at the end?" (it never restarts the laptop by itself; a restart finishes it).
+5. "Update now?", then `sudo -v` once (the password), kept alive every 60 s.
+   Then `sudo pacman -Syu --noconfirm` (snap-pac snapshots before and after) and
+   `yay -S` for the chosen AUR packages by name, with no prompts; then the reboot
+   check (running kernel's modules gone from `/usr/lib/modules`), the firmware
+   update if chosen, and the notification.
+
+Without a terminal the AUR check asks nothing (risky packages are held back) and
+the AUR list stays as marked. Flags: `--dry-run` (print the update commands, run
+only the checks, ask nothing that changes anything), `--news`, `--wait` (wait
+for Enter at the end; the launcher uses it).
 
 ## jos self-update
 

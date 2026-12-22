@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -225,20 +226,31 @@ func pendingAUR() ([]pending, error) {
 	return parsePending(out.String()), nil
 }
 
-// updateAUR updates the AUR packages, holding back risky ones (see holdReasons).
-func (c checker) updateAUR(dry bool) {
+// aurPlan is what the check found about the pending AUR updates.
+type aurPlan struct {
+	ps    []pending
+	ok    []string // passed the check
+	held  []Held   // held back by the check or declined
+	l     *lookup
+	check bool // false: the check failed or was skipped
+}
+
+// gatherAUR lists the pending AUR updates and runs the check, with its
+// questions. It installs nothing. ok lists what passed.
+func (c checker) gatherAUR(dry bool) (aurPlan, bool) {
+	var p aurPlan
 	ps, err := pendingAUR()
 	if err != nil {
 		say("", style.Yellow, "Could not list AUR updates: "+err.Error())
-		return
+		return p, false
 	}
 	var names []string
 	if out, err := exec.Command("pacman", "-Qmq").Output(); err == nil {
 		names = strings.Fields(string(out))
 	}
-	for _, p := range ps {
-		if !slices.Contains(names, p.Name) {
-			names = append(names, p.Name)
+	for _, q := range ps {
+		if !slices.Contains(names, q.Name) {
+			names = append(names, q.Name)
 		}
 	}
 	if dry {
@@ -250,38 +262,141 @@ func (c checker) updateAUR(dry bool) {
 			_ = saveMaintainers(base)
 		}
 	}
+	p.ps = ps
 	if len(ps) == 0 {
 		say("", style.Green, "No AUR updates.")
-		return
+		return p, true
 	}
 	var pend []string
 	versions := map[string]string{}
-	for _, p := range ps {
-		pend = append(pend, p.Name)
-		versions[p.Name] = p.Old + " -> " + p.New + "  "
+	for _, q := range ps {
+		pend = append(pend, q.Name)
+		versions[q.Name] = q.Old + " -> " + q.New + "  "
 	}
-	var ok []string
-	var held []Held
-	l := &lookup{}
+	p.l = &lookup{}
 	if err == nil {
-		ok, held, l, err = c.vet(pend, versions, "Update %s anyway?")
+		p.ok, p.held, p.l, err = c.vet(pend, versions, "Update %s anyway?")
+		p.check = err == nil
 	}
 	if err != nil {
 		say("", style.Yellow, "AUR check failed ("+err.Error()+"), so risky updates cannot be held back.")
 		if !dry && !c.ask("Update AUR packages without the check?") {
-			return
+			p.ok, p.held = nil, nil
+			for _, n := range pend {
+				p.held = append(p.held, Held{n, "the AUR check failed"})
+			}
+			p.l = &lookup{}
+			return p, true
 		}
-		ok, l = pend, &lookup{}
+		p.ok, p.held, p.l = pend, nil, &lookup{}
 	}
-	if len(ok) == 0 {
-		fmt.Println(muted("All pending AUR updates are held back."))
-		return
+	return p, true
+}
+
+// marksFor marks the packages of ps that are in ok.
+func marksFor(ps []pending, ok []string) []bool {
+	m := make([]bool, len(ps))
+	for i, p := range ps {
+		m[i] = slices.Contains(ok, p.Name)
 	}
-	// by name, so nothing else that became pending meanwhile comes along
-	if err := run(dry, "yay", append([]string{"-S"}, aurTargets(ok)...)...); err != nil {
-		say("", style.Yellow, "AUR update failed: "+err.Error())
+	return m
+}
+
+// applyChoice reads one answer to the AUR list. Enter takes the marks as they
+// are, "n" unmarks everything, numbers toggle. done says the choice is final;
+// bad is the part of the answer that is no package number.
+func applyChoice(line string, marks []bool) (out []bool, done bool, bad string) {
+	out = slices.Clone(marks)
+	a := strings.ToLower(strings.TrimSpace(line))
+	switch a {
+	case "":
+		return out, true, ""
+	case "n", "none":
+		return make([]bool, len(marks)), true, ""
 	}
-	if !dry {
-		recordInstalled(l.info, held)
+	var nums []int
+	for _, f := range strings.FieldsFunc(a, func(r rune) bool { return r == ' ' || r == ',' }) {
+		n, err := strconv.Atoi(f)
+		if err != nil || n < 1 || n > len(marks) {
+			return out, false, f
+		}
+		nums = append(nums, n-1)
 	}
+	for _, i := range nums {
+		out[i] = !out[i]
+	}
+	return out, false, ""
+}
+
+// chosenNames returns the marked packages, in list order.
+func chosenNames(ps []pending, marks []bool) []string {
+	var names []string
+	for i, p := range ps {
+		if marks[i] {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
+func printChoice(ps []pending, marks []bool, held []Held) {
+	for i, p := range ps {
+		box := "[ ]"
+		if marks[i] {
+			box = "[x]"
+		}
+		why := ""
+		for _, h := range held {
+			if h.Name == p.Name && !marks[i] {
+				why = "  " + muted("held back: "+h.Why)
+			}
+		}
+		fmt.Printf("  %2d %s %s  %s\n", i+1, box, p.Name, muted(p.Old+" -> "+p.New)+why)
+	}
+}
+
+// chooseAUR shows the pending AUR updates and lets the user toggle them. It
+// returns the packages to install. Without a terminal, or in a dry run, the
+// marks stay as the check set them.
+func chooseAUR(p aurPlan, dry bool) []string {
+	marks := marksFor(p.ps, p.ok)
+	if dry || !stdinIsTerminal() {
+		return chosenNames(p.ps, marks)
+	}
+	for {
+		fmt.Println("AUR updates (held-back packages are not marked):")
+		printChoice(p.ps, marks, p.held)
+		fmt.Print(style.Text("Enter = as marked, numbers = toggle, n = none: ", style.Fg, nil, true))
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		out, done, bad := applyChoice(line, marks)
+		if bad != "" {
+			say("", style.Yellow, "Not a package number: "+bad)
+		}
+		marks = out
+		if done || err != nil {
+			return chosenNames(p.ps, marks)
+		}
+	}
+}
+
+// notChosen are the pending packages that the user left out; they are
+// treated like held ones when the installed ones are recorded.
+func notChosen(ps []pending, chosen []string, held []Held) []Held {
+	out := slices.Clone(held)
+	for _, q := range ps {
+		if !slices.Contains(chosen, q.Name) && !slices.ContainsFunc(held, func(h Held) bool { return h.Name == q.Name }) {
+			out = append(out, Held{q.Name, "not chosen"})
+		}
+	}
+	return out
+}
+
+// pacmanArgs is the command of the package step; it asks nothing.
+func pacmanArgs() []string { return []string{"sudo", "pacman", "-Syu", "--noconfirm"} }
+
+// yayArgs is the AUR step for names: by name only, no questions.
+func yayArgs(names []string) []string {
+	args := []string{"yay", "-S", "--noconfirm", "--answerdiff", "None", "--answerclean", "None",
+		"--answeredit", "None", "--removemake"}
+	return append(args, aurTargets(names)...)
 }
