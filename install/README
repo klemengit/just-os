@@ -8,9 +8,11 @@ not have yet; the jos binary is not part of it (jos-install installs it).
 (built with makepkg as the desktop user), 12-claude-code.sh Claude Code (Anthropic's
 installer, as the desktop user; it updates itself). On an update, 00-files.sh runs
 new-packages.sh, which installs only packages added to those lists since the
-last update, so defaults the user removed stay removed. Steps that set up something for the
-desktop user take the user from JOS_USER, else from SUDO_USER. lib.sh holds
-the shared helpers.
+last update, so defaults the user removed stay removed. It then runs
+changed-steps.sh: every numbered step (not 10, 11, 12) whose script changed since
+it last ran here (records in /etc/just-os/steps). Steps that set up something
+for the desktop user take the user from JOS_USER, else from SUDO_USER. lib.sh
+holds the shared helpers.
 
 make-iso: the install USB stick. After make-dist (see below), on Arch with
 archiso installed:

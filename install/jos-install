@@ -509,6 +509,8 @@ for s in /mnt/root/just-os/install/[0-9]*.sh; do
     in_target env JOS_USER="$JOS_USER" ${offline:+JOS_OFFLINE=1} sh "/root/just-os/install/$s"
     [ -z "$offline" ] || [ "$s" != 05-mirrors.sh ] || offline_on # 05 wrote the normal mirrors
 done
+# so the first update does not run them all again
+in_target sh /root/just-os/install/changed-steps.sh record
 
 # A git checkout of just-os that `jos self-update` pulls. The ISO copy has no
 # .git. Offline ISO: the checkout comes from the git bundle of the commit the

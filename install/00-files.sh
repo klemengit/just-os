@@ -2,12 +2,16 @@
 # Put the just-os files in place from this repo: defaults to /usr/share/just-os,
 # scripts to /usr/local/bin, the few system files to /etc, and the user's
 # starter files (home/) into the desktop user's home when they are missing.
-# On an update it also installs packages that are new in the default lists.
+# On an update it also installs packages that are new in the default lists and
+# runs the install steps that changed (changed-steps.sh).
 # The jos binary is installed by jos-install (from dist/ or built with Go).
 set -eu
 . "$(dirname "$0")/lib.sh"
 src=$(cd "$(dirname "$0")/.." && pwd)
 share=${JOS_SHARE:-/usr/share/just-os}
+# an update, not an install: the files are there already (checked before the copies)
+update=
+[ ! -d "$share" ] || update=1
 
 # Packages added to the defaults since the last update. After a failure the old
 # list stays in place, so the next update tries again.
@@ -139,6 +143,10 @@ copy "$src/config/initcpio/sd-btrfs-overlayfs" /etc/initcpio/install/sd-btrfs-ov
 copy "$src/config/initcpio/overlayfs-setup" /usr/lib/limine/overlayfs-setup 755
 copy "$src/config/initcpio/overlayfs-setup.service" /etc/systemd/system/overlayfs-setup.service
 copy "$src/config/initcpio/remount-fs-overlay.conf" /etc/systemd/system/systemd-remount-fs.service.d/just-os-overlay.conf
+
+# Install steps that changed since they last ran here. Not during an install:
+# jos-install runs them all itself.
+[ -z "$update" ] || sh "$src/install/changed-steps.sh"
 
 # Starter files for the user: only those not there yet, never overwritten.
 user=$(desktop_user)
