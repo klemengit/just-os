@@ -398,18 +398,7 @@ local function focus_or_launch(key, class_regex, cmd)
     hl.bind(key, hl.dsp.exec_cmd("launch-or-focus '" .. class_regex .. "' " .. cmd))
 end
 
--- scratchpad_app: the window lives in special:<name>; the key toggles it and
--- starts the app first if no window matches.
-local function scratchpad_app(key, name, class_regex, cmd)
-    hl.window_rule({ name = "scratchpad-" .. name, match = { class = class_regex }, workspace = "special:" .. name })
-    hl.bind(key, hl.dsp.exec_cmd(
-        "hyprctl dispatch 'hl.dsp.workspace.toggle_special(\"" .. name .. "\")'; "
-        .. "hyprctl clients -j | jq -e '[.[] | select(.class | test(\"" .. class_regex .. "\"))] | length == 0' >/dev/null "
-        .. "&& setsid " .. cmd .. " >/dev/null 2>&1 &"))
-end
-
 focus_or_launch(mainMod .. " + B", "^brave-origin", "brave-origin")
-scratchpad_app(mainMod .. " + SHIFT + T", "activity", "^jos-top$", "foot --app-id=jos-top -e jos top")
 
 -- Laptop multimedia keys for volume and LCD brightness (jos-osd changes the value, then shows a bar)
 -- Lid: with another monitor connected the laptop screen goes off while the lid is
@@ -502,6 +491,7 @@ hl.bind(mainMod .. " + CTRL + A", popup("jos audio"))
 hl.bind(mainMod .. " + CTRL + D", popup("jos display"))
 hl.bind(mainMod .. " + CTRL + P", popup("jos power"))
 hl.bind(mainMod .. " + CTRL + X", popup("jos agents"))
+hl.bind(mainMod .. " + SHIFT + T", popup("jos top"))
 hl.bind(mainMod .. " + CTRL + U", popup("jos drives"))
 
 -- Extras (optional parts switched on by jos sync): their keys only when on
