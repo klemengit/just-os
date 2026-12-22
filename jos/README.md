@@ -8,6 +8,7 @@ Small keyboard-driven TUIs for just-os, in one static binary. Charm libraries
     jos power    Battery and power profile (sysfs, power-profiles-daemon)
     jos audio    Volume, mute, default output and input (PipeWire)
     jos agents   Claude account usage and switching (claude-swap), OpenRouter credit
+    jos top      Memory, CPU, GPU and the biggest programs; close one or ask an agent
     jos drives   USB drives: mount, unmount, eject (lsblk, udisksctl)
     jos extras   See, switch on and uninstall just-os extras (vpn, tailscale, langs)
     jos record   Options popup before a screen or audio recording (jos-record records)
@@ -277,6 +278,31 @@ call answers in time. It gives up after 10 s.
 | b | switch to the best account (`--strategy best`) |
 | r | refresh |
 | o | add, replace or remove the OpenRouter key |
+| q, Esc | quit |
+
+## jos top
+
+One screen, refreshed every 2 s. CPU (total, load), temperatures (CPU package,
+SSD, Wi-Fi, board, NVIDIA when awake; yellow from 80 °C and red from 90 °C, SSD
+from 65 and 75; missing sensors are left out), GPU
+(Intel clock against its maximum as a "busy" sign; NVIDIA is read with
+`nvidia-smi` only while sysfs says it is awake, at most every 15 s, else
+"asleep"), RAM by what holds it (programs, files in RAM folders, compressed
+swap, kernel, other, disk cache, free) with swap used, and the 8 biggest
+programs with memory (own plus swap) and CPU (share of the whole processor).
+
+Programs are grouped as in `jos-memory` (an hc terminal, a user service or a
+program with its children; desktop parts and anything under 100 MB are left
+out), and `c` closes them the same way, after `y`. `a` starts Claude Code in a
+new hc terminal in `$HOME` with the numbers on screen (no window titles) and
+the task to find the cause without changing anything unasked. Flags: `--demo`,
+`--once`, `--timing`.
+
+| Key | Action |
+|---|---|
+| j / k, arrows | select program |
+| c | close it (y confirms, any other key cancels) |
+| a | ask an agent |
 | q, Esc | quit |
 
 ## jos vpn

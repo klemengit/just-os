@@ -9,6 +9,7 @@ Audio	󰕾	jos-popup jos audio	Setup
 Display layout	󰍹	jos-popup jos display	Setup
 Power	󰁹	jos-popup jos power	Setup
 Agents	󱚣	jos-popup jos agents	Setup
+System monitor	󰍛	jos-popup jos top	Setup
 USB drives	󰕓	jos-popup jos drives	Setup
 Calendar	󰃭	jos-popup jos calendar	Setup
 Printers	󰐪	lpstat -r >/dev/null; xdg-open http://localhost:631	Setup
@@ -23,6 +24,7 @@ Record screen…	󰻃	jos-record	Capture
 Record audio	󰍬	jos-record audio	Capture
 Clipboard history	󰅌	jos-clipboard	Capture
 Free memory	󰍛	jos-memory pick	System
+btop	󰄨	foot --app-id=btop -e btop	System
 Last notification	󰂚	makoctl restore	Capture
 Install package	󰏖	jos-popup jos-menu --job install	Install
 Install AUR package	󰣇	jos-popup jos-menu --job aur	Install

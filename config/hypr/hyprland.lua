@@ -409,7 +409,7 @@ local function scratchpad_app(key, name, class_regex, cmd)
 end
 
 focus_or_launch(mainMod .. " + B", "^brave-origin", "brave-origin")
-scratchpad_app(mainMod .. " + SHIFT + T", "activity", "^btop$", "foot --app-id=btop -e btop")
+scratchpad_app(mainMod .. " + SHIFT + T", "activity", "^jos-top$", "foot --app-id=jos-top -e jos top")
 
 -- Laptop multimedia keys for volume and LCD brightness (jos-osd changes the value, then shows a bar)
 -- Lid: with another monitor connected the laptop screen goes off while the lid is
