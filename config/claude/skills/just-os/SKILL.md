@@ -94,7 +94,7 @@ keys, tokens) into the repo. `jos sync` skips the pull when the checkout has unc
 | `jos drives` | USB drives: mount (asks the passphrase of encrypted ones), unmount, eject | Super Ctrl U |
 | `jos calendar` | Month calendar: Monday first, ISO week numbers; h/j/k/l day, n/p month, N/P year, t today; world clock beside it, cities in `~/.config/just-os/clocks` (one per line, `Name = Area/City`, `#` comments; the file replaces the defaults London, New York, San Francisco, Tokyo) (`--demo`, `--once`) | click the clock; launcher: Calendar |
 | `jos agents` | Claude accounts usage and switching | Super Ctrl X |
-| `jos top` | Memory, CPU, GPU and the biggest programs; c closes one, a asks an agent | Super Shift T; launcher: System monitor |
+| `jos top` | Memory, CPU, GPU and the biggest programs; c closes one, a asks an agent | Super Ctrl S or Super Shift T; waybar 󰍛; launcher: System monitor |
 | `jos record` | Options before a screen recording; What: area, full screen or audio only (`jos-record` records; `jos-record audio` = mic + system sound, two Opus tracks in one `.mka` in `~/Videos`) | Alt Print |
 | `jos vpn`, `jos tailscale` | VPN and Tailscale (only with those extras on) | Super Ctrl V |
 | `jos extras` | Optional software | launcher: Extras |
@@ -148,7 +148,7 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
   Super left/right drag move/resize a window, Super 1-9 and 0 workspace (Shift moves the window), Super H/J/K/L move window to that screen,
   Super Ctrl L lock, Super Shift S screenshot of an area, Super Alt V clipboard history,
   Super Ctrl T light/dark, Super Ctrl Shift N nightlight, Super B browser (Brave Origin),
-  Super Shift T system monitor (`jos top`) scratchpad, Super Shift M exit Hyprland.
+  Super Ctrl S or Super Shift T system monitor (`jos top`) popup, Super Shift M exit Hyprland.
 - Focus follows clicks only, not the mouse (`follow_mouse = 2`, `float_switch_override_focus = 0`).
 - Launcher actions: lines `name<TAB>icon<TAB>command<TAB>category` merged in this order: default
   `/usr/share/just-os/launcher/actions.tsv`, then enabled extras' `actions.tsv`, then

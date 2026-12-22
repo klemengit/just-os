@@ -166,7 +166,7 @@ The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
   them, write `~/.config/just-os/clocks`, one city per line, `Name = Area/City`
   or just `Area/City` (`#` starts a comment). The file replaces the list, in
   the order you write it. A zone unknown to the system shows "unknown zone".
-- `jos top` (Super Shift T): where the memory goes, CPU, GPU and the biggest
+- `jos top` (Super Ctrl S or Super Shift T; waybar icon 󰍛): where the memory goes, CPU, GPU and the biggest
   programs. `c` closes the selected one (it asks first), `a` starts a Claude
   Code agent in an hc terminal to find the cause. btop stays in the launcher.
 - `jos update`: shows the Arch news, asks all questions (AUR choice, firmware) first, then updates pacman and AUR packages without waiting, and

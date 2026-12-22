@@ -491,7 +491,8 @@ hl.bind(mainMod .. " + CTRL + A", popup("jos audio"))
 hl.bind(mainMod .. " + CTRL + D", popup("jos display"))
 hl.bind(mainMod .. " + CTRL + P", popup("jos power"))
 hl.bind(mainMod .. " + CTRL + X", popup("jos agents"))
-hl.bind(mainMod .. " + SHIFT + T", popup("jos top"))
+hl.bind(mainMod .. " + CTRL + S", popup("jos top"))
+hl.bind(mainMod .. " + SHIFT + T", popup("jos top"))  -- was btop
 hl.bind(mainMod .. " + CTRL + U", popup("jos drives"))
 
 -- Extras (optional parts switched on by jos sync): their keys only when on
