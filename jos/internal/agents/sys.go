@@ -95,6 +95,7 @@ func message(b []byte) string {
 type jsonLimit struct {
 	Pct       *float64 `json:"pct"`
 	Countdown string   `json:"countdown"`
+	ResetsAt  string   `json:"resetsAt"`
 	Name      string   `json:"name"`
 }
 
@@ -117,7 +118,8 @@ func conv(j *jsonLimit) Limit {
 	if j == nil || j.Pct == nil {
 		return Limit{Pct: -1}
 	}
-	return Limit{Name: j.Name, Pct: *j.Pct, Countdown: j.Countdown}
+	t, _ := time.Parse(time.RFC3339, j.ResetsAt) // zero when missing or odd
+	return Limit{Name: j.Name, Pct: *j.Pct, Countdown: j.Countdown, ResetsAt: t}
 }
 
 // Parse reads the output of `cswap list --json`.

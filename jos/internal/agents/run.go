@@ -33,7 +33,7 @@ func Run(args []string, t0 time.Time) int {
 	}
 
 	if status {
-		fmt.Println(StatusLine(be, or))
+		fmt.Println(statusLine(be, or, loadPaceMode()))
 		return 0
 	}
 
@@ -42,6 +42,7 @@ func Run(args []string, t0 time.Time) int {
 		var st State
 		var err error
 		m := New(be, or, t0)
+		m.pace = loadPaceMode()
 		wg.Add(1)
 		go func() { defer wg.Done(); st, err = be.Snapshot() }()
 		if m.orSrc != SrcNone {
@@ -61,6 +62,7 @@ func Run(args []string, t0 time.Time) int {
 		return 0
 	}
 	m := New(be, or, t0)
+	m.pace = loadPaceMode()
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "jos agents:", err)
 		return 1
@@ -82,6 +84,12 @@ const statusIcon = "\U000F06A9" // nf-md-robot
 // StatusLine returns one line of Waybar JSON. It never fails: any error gives
 // class "none". The backend itself holds the timeout.
 func StatusLine(be Backend, or Router) string {
+	return statusLine(be, or, loadPaceMode())
+}
+
+// statusLine is StatusLine with the pace mode given; the tooltip shows the pace
+// after each 7d percentage unless the mode is off or the reset time is unknown.
+func statusLine(be Backend, or Router, mode PaceMode) string {
 	type res struct {
 		st  State
 		err error
@@ -130,7 +138,11 @@ func StatusLine(be Backend, or Router) string {
 			if a.hasFiveHour() {
 				line += "  5h " + pctText(a.FiveHour.Pct)
 			}
-			lines = append(lines, line+"  7d "+pctText(a.SevenDay.Pct))
+			line += "  7d " + pctText(a.SevenDay.Pct)
+			if p := paceFor(a.SevenDay, mode, time.Now()); p >= 0 {
+				line += fmt.Sprintf(" (pace %.0f%%)", p)
+			}
+			lines = append(lines, line)
 		}
 		w.Tooltip = strings.Join(lines, "\n")
 	}

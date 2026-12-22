@@ -239,7 +239,11 @@ number, alias or email, `● active`, 5h and 7d bars (green < 70 %, amber < 90 %
 red above) with "resets in ...", and dimmer per-model weekly lines. The popup
 opens at once with a loading line; usage loads in the background, refreshes
 every 3 min and on `r`. Switching runs `cswap switch <n> --json`; the result or
-error shows in a status line. Without `cswap` one dim line says so. Flags:
+error shows in a status line. `p` cycles a "pace" mark `┃` on the 7d bars: off, 7 days
+(even use over the 7 days) or week-days (Mon-Fri add 20 % each, the weekend adds
+nothing). Compare your real 7d % with it. The mode is kept in
+`~/.local/state/just-os/pace`; the Waybar tooltip then shows `7d 34% (pace 40%)`.
+Without `cswap` one dim line says so. Flags:
 `--demo` (fake accounts and fake OpenRouter data, nothing real changes), `--once`, `--timing`.
 
 With an OpenRouter management key, an "OpenRouter" block below the accounts

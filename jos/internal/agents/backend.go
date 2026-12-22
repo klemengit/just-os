@@ -2,16 +2,20 @@
 // switching through claude-swap (`cswap`).
 package agents
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // ErrNoCswap means the cswap command is not installed.
 var ErrNoCswap = errors.New("cswap not found")
 
 // Limit is one usage window. Pct is -1 when unknown.
 type Limit struct {
-	Name      string  // empty for the 5h and 7d windows, the model for scoped limits
-	Pct       float64 // 0-100
-	Countdown string  // "2h 5m", empty when unknown
+	Name      string    // empty for the 5h and 7d windows, the model for scoped limits
+	Pct       float64   // 0-100
+	Countdown string    // "2h 5m", empty when unknown
+	ResetsAt  time.Time // zero when unknown
 }
 
 // Account is one claude-swap account.

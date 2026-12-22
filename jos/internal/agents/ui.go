@@ -60,7 +60,9 @@ type Model struct {
 	orGot     bool // a load finished (data or error)
 	orLoading bool
 	mode      orMode
-	field     []rune // the key being typed; never shown, logged or kept
+	pace      PaceMode
+	now       func() time.Time // the clock; tests replace it
+	field     []rune           // the key being typed; never shown, logged or kept
 
 	t0         time.Time
 	FirstFrame time.Duration
@@ -80,7 +82,7 @@ const (
 // New builds the model in the loading state; Init starts the first load.
 // or may be nil (no OpenRouter part at all).
 func New(be Backend, or Router, t0 time.Time) *Model {
-	m := &Model{be: be, or: or, t0: t0, w: 85, h: 20, loading: true}
+	m := &Model{be: be, or: or, t0: t0, w: 85, h: 20, loading: true, pace: PaceOff, now: time.Now}
 	if or != nil {
 		m.orSrc = or.Source()
 		m.orLoading = m.orSrc != SrcNone
@@ -237,6 +239,9 @@ func (m *Model) key(s string) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.snapCmd(), m.orRefresh(), m.spinCmd())
 		}
 		return m, tea.Batch(m.orRefresh(), m.spinCmd())
+	case "p":
+		m.pace = m.pace.Next()
+		savePaceMode(m.pace)
 	case "o":
 		if m.or == nil {
 			return m, nil
@@ -311,17 +316,31 @@ func usageColor(pct float64) col {
 	return style.Red
 }
 
-func bar(pct float64, w int, c col, bg col) string {
+// bar draws the usage bar. pace is the pace mark in percent, -1 for none: a
+// thin marker in a muted colour, at the pace position.
+func bar(pct float64, w int, c col, bg col, pace float64) string {
 	if w < 1 {
 		return ""
 	}
 	n := max(0, min(w, int(pct*float64(w)/100+0.5)))
-	return style.Text(strings.Repeat("━", n), c, bg, false) +
-		style.Text(strings.Repeat("━", w-n), style.Dim, bg, false)
+	if pace < 0 {
+		return style.Text(strings.Repeat("━", n), c, bg, false) +
+			style.Text(strings.Repeat("━", w-n), style.Dim, bg, false)
+	}
+	mk := min(w-1, int(pace/100*float64(w)))
+	seg := func(from, to int) string {
+		if to <= from {
+			return ""
+		}
+		a, b := max(from, 0), min(to, n)
+		return style.Text(strings.Repeat("━", max(0, b-a)), c, bg, false) +
+			style.Text(strings.Repeat("━", to-from-max(0, b-a)), style.Dim, bg, false)
+	}
+	return seg(0, mk) + style.Text("┃", style.Muted, bg, false) + seg(mk+1, w)
 }
 
 // limitRow draws "label  bar  pct  resets in ...". dim makes the row quieter.
-func limitRow(prefix string, label string, labelW int, l Limit, iw int, dim bool, bg col) string {
+func limitRow(prefix string, label string, labelW int, l Limit, iw int, dim bool, bg col, pace float64) string {
 	t := func(s string, c col) string { return style.Text(s, c, bg, false) }
 	lc := style.Fg
 	if dim {
@@ -343,7 +362,7 @@ func limitRow(prefix string, label string, labelW int, l Limit, iw int, dim bool
 	if dim {
 		bc, pc = style.Muted, style.Muted
 	}
-	return head + bar(l.Pct, barW, bc, bg) + t(" ", style.Fg) + t(pctS, pc) + t("  ", style.Fg) + t(reset, style.Muted)
+	return head + bar(l.Pct, barW, bc, bg, pace) + t(" ", style.Fg) + t(pctS, pc) + t("  ", style.Fg) + t(reset, style.Muted)
 }
 
 // block renders one account; the header line is the first element.
@@ -381,15 +400,15 @@ func (m *Model) block(i int, labelW, iw int) []string {
 	pad := max(1, iw-lipgloss.Width(left)-lipgloss.Width(right))
 	lines := []string{style.Fit(left+t(strings.Repeat(" ", pad), style.Fg, false)+right, iw)}
 
-	row := func(label string, l Limit, dim bool) {
-		lines = append(lines, padBg(limitRow(pre, label, labelW, l, iw, dim, bg), iw, bg))
+	row := func(label string, l Limit, dim bool, pace float64) {
+		lines = append(lines, padBg(limitRow(pre, label, labelW, l, iw, dim, bg, pace), iw, bg))
 	}
 	if a.hasFiveHour() {
-		row("5h", a.FiveHour, false)
+		row("5h", a.FiveHour, false, -1)
 	}
-	row("7d", a.SevenDay, false)
+	row("7d", a.SevenDay, false, paceFor(a.SevenDay, m.pace, m.now()))
 	for _, s := range a.Scoped {
-		row(s.Name, s, true)
+		row(s.Name, s, true, -1)
 	}
 	return lines
 }
@@ -494,7 +513,7 @@ func (m *Model) render(termW, termH int) string {
 		lines = append(lines, "")
 	}
 	lines = lines[:bh-2-2]
-	status, help := m.statusLine(), style.Help("j/k", "move", "⏎", "switch", "b", "best", "a", "add", "r", "refresh", "q", "quit", "o", "OpenRouter key")
+	status, help := m.statusLine(), style.Help("j/k", "move", "⏎", "switch", "b", "best", "a", "add", "r", "refresh", "o", "OpenRouter key", "p", "pace: "+m.pace.Label())
 	if m.mode != modeNone {
 		status, help = m.promptLines(iw)
 	}
