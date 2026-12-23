@@ -44,8 +44,10 @@ file, loaded last, so it wins. No update writes the user's file.
 | Launcher actions | `/usr/share/just-os/launcher/actions.tsv` | `~/.config/just-os/actions.tsv` |
 | Notifications (mako) | `~/.config/mako/config` (`include` line) | below the `include` line |
 
-- Bar layout: the launcher action "Edit bar layout" (`jos-bar-edit`) copies the default module lists
-  into `~/.config/waybar/config.jsonc`, opens nvim, restarts the bar on close.
+- Bar layout: the launcher action "Edit bar layout" (`jos bar`) moves and hides icons, keeps the
+  clock in the middle and restarts the bar on save. `jos-bar-edit` copies the default module lists
+  into `~/.config/waybar/config.jsonc`, opens nvim, restarts the bar on close. To add an icon see
+  "Bar icons".
 - `jos display` writes the monitor layout to `~/.config/hypr/monitor-layout.lua` (state, never replaced).
   Do not hand-edit it; use `jos display` (Super Ctrl D).
 - An error in `user.lua` is reported by a notification and the defaults stay active.
@@ -70,8 +72,8 @@ change. Applying twice changes nothing.
 | `update/NN-name.sh` | Run on every sync after setup; must be quick when nothing changed. |
 
 `home/` cannot replace these just-os stubs (they are skipped): `.bashrc`, `.bash_profile`,
-`.config/hypr/{hyprland.lua,hypridle.conf,hyprlock.conf}`, `.config/waybar/{config.jsonc,style.css}`,
-`.config/fuzzel/fuzzel.ini`. The user's own files (`user.lua`, `user.sh`, `foot.ini`,
+`.config/hypr/{hyprland.lua,hypridle.conf,hyprlock.conf}`, `.config/fuzzel/fuzzel.ini`. The user's own
+files (`user.lua`, `user.sh`, `foot.ini`, `.config/waybar/{config.jsonc,style.css}`,
 `.config/just-os/actions.tsv`, anything else) can be in `home/`.
 
 **Where a change goes.** Wanted on every machine (a key bind, a shell alias, a package, an extra, a
@@ -92,6 +94,7 @@ keys, tokens) into the repo. `jos sync` skips the pull when the checkout has unc
 | `jos display` | Monitor layout, resolution, scale, brightness; Enter saves for this set of monitors, y keeps | Super Ctrl D |
 | `jos power` | Battery, power profile; charge limit: row 0, h / l change it | Super Ctrl P |
 | `jos drives` | USB drives: mount (asks the passphrase of encrypted ones), unmount, eject | Super Ctrl U |
+| `jos bar` | Bar layout: move and hide icons, workspaces left or right; s saves and restarts the bar (a config in jos-home: pulls first, then asks to commit, never pushes) (`--demo`, `--once`) | launcher: Edit bar layout |
 | `jos calendar` | Month calendar: Monday first, ISO week numbers; h/j/k/l day, n/p month, N/P year, t today; world clock beside it, cities in `~/.config/just-os/clocks` (one per line, `Name = Area/City`, `#` comments; the file replaces the defaults London, New York, San Francisco, Tokyo) (`--demo`, `--once`) | click the clock; launcher: Calendar |
 | `jos agents` | Claude accounts usage and switching | Super Ctrl X |
 | `jos top` | Memory, CPU, GPU and the biggest programs; c closes one, a asks an agent | Super Ctrl S or Super Shift T; launcher: System monitor |
@@ -156,6 +159,42 @@ Hyprland uses the Lua config (`hl.bind(...)`), not the old `bind =` lines. `main
   `jos-actions` prints the merged list. The launcher shows the key next to an action when a Hyprland bind
   runs exactly the same command.
 - **Rule: keys only for common actions; rare ones get a launcher entry (actions.tsv), no key.**
+
+## Bar icons
+
+The two bar files may be links into jos-home (`readlink -f FILE` tells). The steps below then change the
+repo: edit the link's target, never replace the link (`cp` writes through it; `mv`, `rm` and `sed -i`
+do not), and commit there afterwards (see "jos-home").
+
+To add an icon (a button) to the bar, `NAME` being a new module name in lower case:
+
+1. Back up: `cp ~/.config/waybar/config.jsonc{,.bak}; cp ~/.config/waybar/style.css{,.bak}`.
+2. In `config.jsonc`, inside the outer `{ }`, add the definition (mind the comma between keys, also
+   after the `"include"` line):
+
+   ```jsonc
+   "custom/NAME": {
+     "format": "󰎞",
+     "tooltip-format": "Notes",
+     "on-click": "foot -e nvim ~/notes.md"
+   }
+   ```
+
+   A status icon instead has `"exec": "SCRIPT"`, `"return-type": "json"` and `"interval": 60`
+   (seconds), no `"format"`; the script prints `{"text": "󰎞", "tooltip": "..."}`, or nothing to hide the icon.
+3. In `style.css`, below the `@import` line: `#custom-NAME { padding: 0 10px; }`
+4. Put `"custom/NAME"` in `modules-left` or `modules-right`, or in no list: it then shows under Hidden
+   in `jos bar`, where the user can place it. If `config.jsonc` has no lists yet, they are the default
+   ones and a list set here replaces its default, so first copy all three lines:
+   `grep -E '^ *"modules-(left|center|right)"' /usr/share/just-os/waybar/config.jsonc`
+   Keep `modules-center` as `["clock"]` only, and one `"custom/fill"` in each side list.
+5. Check: `jos bar --once` must list the icon, label `custom`. "The bar config cannot be read" means a
+   mistake in the file. In a long column it can be below the last row shown (`↓` in the column title).
+6. Restart: `jos-bar; sleep 1; pgrep -x waybar`. No process: put both `.bak` files back with `cp`,
+   run `jos-bar` again, then look at `journalctl --user -u jos-bar`.
+
+To remove one: back up, delete its name from the lists, its definition and its `#custom-NAME` rules,
+then check and restart as above. To only hide it, take the name out of the lists (or use `jos bar`).
 
 ## Useful facts
 

@@ -12,14 +12,12 @@ import (
 // Protected are the top-level stub files that just-os owns; a personal repo
 // must not replace them (paths relative to ~).
 var Protected = map[string]bool{
-	".bashrc":                     true,
-	".bash_profile":               true,
-	".config/hypr/hyprland.lua":   true,
-	".config/hypr/hypridle.conf":  true,
-	".config/hypr/hyprlock.conf":  true,
-	".config/waybar/config.jsonc": true,
-	".config/waybar/style.css":    true,
-	".config/fuzzel/fuzzel.ini":   true,
+	".bashrc":                    true,
+	".bash_profile":              true,
+	".config/hypr/hyprland.lua":  true,
+	".config/hypr/hypridle.conf": true,
+	".config/hypr/hyprlock.conf": true,
+	".config/fuzzel/fuzzel.ini":  true,
 }
 
 // HomeFile is one file of a repo's home/ and where it goes in ~.

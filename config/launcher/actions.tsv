@@ -38,7 +38,7 @@ Shut down	󰐥	jos-menu --confirm 'Shut down' systemctl poweroff	System
 Log out	󰍃	jos-menu --confirm 'Log out' hyprctl dispatch 'hl.dsp.exit()'	System
 Keybindings	󰌌	jos-keybindings	Help
 Extras	󰐱	jos-popup jos extras	Setup
-Edit bar layout	󰕮	jos-bar-edit	Setup
+Edit bar layout	󰕮	jos-popup jos bar	Setup
 Background	󰸉	jos-bg	Setup
 GitHub login	󰊤	jos-popup jos-github-login	Setup
 Default apps	󰀻	jos-default-apps	Setup

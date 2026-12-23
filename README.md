@@ -159,7 +159,7 @@ extra takes the lines out again. Both are untried on real hardware so far.
 Claude Code knows just-os: a `just-os` skill is installed for it (a link to `/usr/share/just-os/claude/skills/just-os`, refreshed by updates).
 
 The `jos` command contains the TUIs: `jos wifi`, `display`, `audio`, `power`,
-`drives`, `record`, `vpn`, `agents`, `top`, `calendar` (click the clock in the bar; it also shows a world clock, see below), plus:
+`drives`, `record`, `vpn`, `agents`, `top`, `bar`, `calendar` (click the clock in the bar; it also shows a world clock, see below), plus:
 
 - `jos calendar`: a month calendar with a world clock beside it. The clocks
   are the local zone, London, New York, San Francisco and Tokyo; to change

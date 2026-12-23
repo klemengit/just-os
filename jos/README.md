@@ -9,6 +9,7 @@ Small keyboard-driven TUIs for just-os, in one static binary. Charm libraries
     jos audio    Volume, mute, default output and input (PipeWire)
     jos agents   Claude account usage and switching (claude-swap), OpenRouter credit
     jos top      Memory, CPU, GPU and the biggest programs; close one or ask an agent
+    jos bar      Waybar layout: move and hide icons
     jos drives   USB drives: mount, unmount, eject (lsblk, udisksctl)
     jos extras   See, switch on and uninstall just-os extras (vpn, tailscale, langs)
     jos record   Options popup before a screen or audio recording (jos-record records)
@@ -93,6 +94,51 @@ without the daemon one dim line says so. Flags: `--demo`, `--once`, `--timing`.
 | j / k, arrows | select profile |
 | Enter | set the selected profile |
 | q, Esc | quit |
+
+## jos bar
+
+Arranges the icons of the bar (it does not add or edit them; that is done in the
+config by hand), in three columns: Middle (icons left and right of the
+clock), Right side (Left side with the workspaces on the right) and Hidden.
+The clock is always in the middle: the file gets `"modules-center": ["clock"]`
+and one `custom/fill` on each side; `expand-left`, `expand-right`,
+`expand-center`, `fixed-center` and `no-center` are put right if the user file
+sets them otherwise. So many icons that one side needs more than half the bar
+still push the clock. Icons in the old layout (beside the clock in the center,
+with `custom/pad`) keep their side of the clock; icons between the workspaces
+and `custom/fill` move to the left of the clock.
+
+Labels: none = in the default bar, `optional` = just-os has it but not in the
+bar, `custom` = only in your file, `new` = came with an update since the last
+time (`~/.local/state/just-os/bar-seen`).
+
+`◦` marks a just-os icon that the bar does not always show (updates, sleep
+disabled, recording, drives, tray); the line under the columns says when the
+selected one shows. A new default module with an `exec` needs an entry in
+`visibility` (`internal/bar/layout.go`), or the tests fail.
+
+`s` writes only the three lists and those keys in
+`~/.config/waybar/config.jsonc` (comments and the rest stay; a symlink stays a
+symlink). It backs the file up to `~/.local/state/just-os/bar-backup/`, restarts
+the bar, and puts the old file back if waybar is not running after 1 s. A file
+it cannot read is never written.
+
+When the file is a link into jos-home, `s` does what `jos extras` does: it pulls
+jos-home first (a skipped or failed pull is shown and saving goes on; if the
+config changed since it was loaded, it is reloaded and not written), and after
+the bar runs it asks `Commit "Bar: change layout" in your personal repo? [y/N]`.
+y commits only that file; it never pushes. Flags: `--demo`, `--once`, `--timing`.
+
+| Key | Action |
+|---|---|
+| h / l, left / right | column |
+| j / k, up / down | move the cursor |
+| J / K | move the icon down / up (in Middle also across the clock) |
+| H / L | move the icon to the column left / right |
+| w | workspaces left or right |
+| r | default lists, workspaces back on the left (not saved until s) |
+| s | save |
+| q, Esc | quit (asks when not saved) |
 
 ## jos drives
 
