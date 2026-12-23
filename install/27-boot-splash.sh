@@ -9,7 +9,13 @@ set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
 pacman -S --needed --noconfirm plymouth
 
+# pending stays on disk until the initramfs is rebuilt, so a run that failed or
+# was interrupted rebuilds next time although the files already match
+pending=/etc/just-os/boot-splash-rebuild
 rebuild=
+[ ! -f "$pending" ] || rebuild=1
+mkdir -p "${pending%/*}"
+touch "$pending"
 theme=/usr/share/plymouth/themes/just-os
 for f in just-os.plymouth just-os.script entry.png bullet.png; do
     out=$(copy "$src/config/plymouth/$f" "$theme/$f")
@@ -26,6 +32,7 @@ if ! grep -Eq '^HOOKS=.*[( ]plymouth[ )]' "$f"; then
     rebuild=1
 fi
 [ -z "$rebuild" ] || mkinitcpio -P
+rm -f "$pending"
 
 conf=/boot/limine.conf
 [ -f "$conf" ] || { echo "27-boot-splash: no $conf, add splash to the kernel command line by hand"; exit 0; }
