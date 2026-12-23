@@ -4,6 +4,7 @@ package sync
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -35,7 +36,8 @@ type Syncer struct {
 	// Nil means the real thing; tests replace it.
 	InstallAUR func(names []string) ([]update.Held, error)
 
-	waiting                        []string // AUR packages skipped in this run
+	ctx                            context.Context // set: the pull can be stopped
+	waiting                        []string        // AUR packages skipped in this run
 	hyprChanged                    bool
 	changed, ok, skipped, problems int
 }
@@ -314,7 +316,7 @@ func (s *Syncer) pull(label, dir string) {
 		s.say("ok", "%s (would pull --ff-only)", label)
 		return
 	}
-	if _, err := git(dir, "pull", "--ff-only", "--quiet"); err != nil {
+	if err := s.fastForward(dir); err != nil {
 		s.say("fail", "%s: pull: %v", label, err)
 		return
 	}

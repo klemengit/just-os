@@ -2,10 +2,12 @@ package bar
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image/color"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -31,12 +33,21 @@ const (
 	askCommit
 )
 
+// Saving into jos-home: the pull can be cancelled until the writing starts.
+const (
+	pulling = iota
+	writing
+	cancelled
+)
+
 type (
 	savedMsg struct {
 		err    error
 		note   string // why jos-home was not pulled
 		stale  bool   // the config changed under us: nothing was written
 		commit bool   // offer to commit it
+		moved  bool   // now a file of jos-home, not of a layer
+		quit   bool   // cancelled during the pull: nothing was written
 	}
 	committedMsg struct{ err error }
 	spinMsg      time.Time
@@ -60,6 +71,8 @@ type Model struct {
 	spin   int
 	status string
 	isErr  bool
+	phase  *atomic.Int32 // of a save into jos-home, else nil
+	stop   context.CancelFunc
 	w, h   int
 
 	t0         time.Time
@@ -234,15 +247,24 @@ func (m *Model) save() tea.Cmd {
 	if files.InRepo {
 		loaded := m.files.Config
 		lay := m.lay.clone()
-		work = func() tea.Msg { return saveInRepo(be, loaded, lay) }
+		ctx, stop := context.WithCancel(context.Background())
+		phase := new(atomic.Int32)
+		m.phase, m.stop = phase, stop
+		work = func() tea.Msg {
+			defer stop()
+			return saveInRepo(ctx, phase, be, loaded, lay)
+		}
 	}
 	return tea.Batch(m.spinCmd(), work)
 }
 
 // saveInRepo pulls jos-home and saves, unless the config is no longer the one
 // that was loaded.
-func saveInRepo(be Backend, loaded []byte, lay Layout) savedMsg {
-	msg := savedMsg{note: be.Pull()}
+func saveInRepo(ctx context.Context, phase *atomic.Int32, be Backend, loaded []byte, lay Layout) savedMsg {
+	msg := savedMsg{note: be.Pull(ctx)}
+	if !phase.CompareAndSwap(pulling, writing) {
+		return savedMsg{quit: true}
+	}
 	files, err := be.Load()
 	if err == nil && !bytes.Equal(files.Config, loaded) {
 		msg.stale = true
@@ -256,6 +278,7 @@ func saveInRepo(be Backend, loaded []byte, lay Layout) savedMsg {
 		err = be.Save(config)
 	}
 	if err == nil {
+		msg.moved = files.Layer
 		changed, gitErr := be.Changed()
 		msg.commit = changed
 		if gitErr != nil {
@@ -268,7 +291,7 @@ func saveInRepo(be Backend, loaded []byte, lay Layout) savedMsg {
 
 // saved shows how saving ended.
 func (m *Model) saved(msg savedMsg) {
-	m.busy = false
+	m.busy, m.phase = false, nil
 	id, ok := m.selected()
 	switch {
 	case msg.stale:
@@ -286,6 +309,9 @@ func (m *Model) saved(msg savedMsg) {
 	}
 	if ok {
 		m.goTo(m.col, id)
+	}
+	if msg.moved {
+		m.status = "Layout is now in jos-home, not taken from the layer.\n" + m.status
 	}
 	if msg.note != "" {
 		m.status = msg.note + "\n" + m.status
@@ -306,6 +332,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.spinCmd()
 		}
 	case savedMsg:
+		if msg.quit {
+			return m, tea.Quit
+		}
 		m.saved(msg)
 	case committedMsg:
 		m.busy = false
@@ -320,7 +349,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) key(s string) tea.Cmd {
-	if m.busy { // quitting now could leave a bar that does not start
+	if m.busy {
+		// Only the pull can be cancelled: quitting while the file is written
+		// could leave a bar that does not start. Quit once git has stopped.
+		if (s == "q" || s == "esc" || s == "ctrl+c") && m.phase != nil && m.phase.CompareAndSwap(pulling, cancelled) {
+			m.stop()
+		}
 		return nil
 	}
 	if s == "ctrl+c" {
@@ -421,7 +455,15 @@ func (m *Model) Render(w, h int) string {
 	iw, ih := w-4, h-2
 	title := style.Text("󰕮", style.Blue, nil, true) + "  " + style.Text("Bar layout", style.Fg, nil, true)
 	right := ""
+	phase := int32(writing)
+	if m.busy && m.phase != nil {
+		phase = m.phase.Load()
+	}
 	switch {
+	case phase == pulling:
+		right = text(style.Spinner(m.spin)+" Pulling jos-home", style.Muted)
+	case phase == cancelled:
+		right = text(style.Spinner(m.spin)+" stopping", style.Muted)
 	case m.busy && m.files.InRepo:
 		right = text(style.Spinner(m.spin)+" Saving", style.Muted)
 	case m.busy:
@@ -470,6 +512,9 @@ func (m *Model) Render(w, h int) string {
 		help = []string{
 			style.Help("h/l", "column", "j/k", "move", "J/K", "order", "H/L", "to column", "w", "side"),
 			style.Help("r", "reset", "s", "save", "q", "quit"),
+		}
+		if phase == pulling {
+			help = []string{"", style.Help("q", "cancel")}
 		}
 		// reason, status (at least one line) and help below, column titles above
 		rows := ih - len(lines) - 2 - max(1, len(status)) - len(help)

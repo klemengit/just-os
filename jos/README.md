@@ -127,7 +127,12 @@ When the file is a link into jos-home, `s` does what `jos extras` does: it pulls
 jos-home first (a skipped or failed pull is shown and saving goes on; if the
 config changed since it was loaded, it is reloaded and not written), and after
 the bar runs it asks `Commit "Bar: change layout" in your personal repo? [y/N]`.
-y commits only that file; it never pushes. Flags: `--demo`, `--once`, `--timing`.
+y commits only that file; it never pushes. The pull stops after 10 s; q, Esc or
+Ctrl+C during it quit without saving.
+
+A file linked from a layer is not written to: the new one goes to
+`home/.config/waybar/config.jsonc` of jos-home, which wins over the layer, and
+the link there. Flags: `--demo`, `--once`, `--timing`.
 
 | Key | Action |
 |---|---|

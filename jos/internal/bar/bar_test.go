@@ -2,6 +2,7 @@ package bar
 
 import (
 	"errors"
+	"io"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -10,11 +11,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/just-os/jos/internal/sync"
+	"github.com/just-os/jos/internal/update"
 )
 
 var def = []byte(demoDefault)
@@ -408,7 +412,7 @@ func newRepoBar(t *testing.T) *repoBar {
 	r.git(dir, "clone", "-q", r.origin, r.repo)
 	os.MkdirAll(filepath.Dir(r.target), 0o755)
 	os.WriteFile(r.target, []byte(user), 0o644)
-	os.WriteFile(filepath.Join(r.repo, "packages"), []byte("a\n"), 0o644)
+	os.WriteFile(filepath.Join(r.repo, "packages"), []byte("# nothing\n"), 0o644)
 	r.git(r.repo, "add", ".")
 	r.git(r.repo, "commit", "-q", "-m", "start")
 	r.git(r.repo, "push", "-q", "-u", "origin", "HEAD:main")
@@ -455,7 +459,7 @@ func (r *repoBar) commits() string { return r.git(r.repo, "rev-list", "--count",
 
 func TestCommitYes(t *testing.T) {
 	r := newRepoBar(t)
-	os.WriteFile(filepath.Join(r.repo, "packages"), []byte("b\n"), 0o644)
+	os.WriteFile(filepath.Join(r.repo, "packages"), []byte("# changed\n"), 0o644)
 	r.git(r.repo, "add", "packages") // staged by someone else
 	os.WriteFile(filepath.Join(r.repo, "new"), []byte("x"), 0o644)
 	r.save()
@@ -554,6 +558,213 @@ func TestOutsideRepo(t *testing.T) {
 	r.m.load()
 	r.save()
 	if r.m.ask != askNone || r.m.status != "saved, bar restarted" || r.file() == user || r.commits() != "1" {
+		t.Error(r.m.status)
+	}
+}
+
+// layerBar is a repoBar whose config is linked from a shared layer of jos-home.
+func layerBar(t *testing.T) (r *repoBar, layer, own string) {
+	r = newRepoBar(t)
+	dir := filepath.Dir(r.repo)
+	origin := filepath.Join(dir, "base.git")
+	layer = filepath.Join(r.repo, "layers", "base")
+	r.git(dir, "init", "-q", "--bare", "-b", "main", origin)
+	r.git(dir, "clone", "-q", origin, layer)
+	r.target = filepath.Join(layer, "home", ".config", "waybar", "config.jsonc")
+	os.MkdirAll(filepath.Dir(r.target), 0o755)
+	os.WriteFile(r.target, []byte(user), 0o644)
+	r.git(layer, "add", ".")
+	r.git(layer, "commit", "-q", "-m", "layer")
+	r.git(layer, "push", "-q", "-u", "origin", "HEAD:main")
+	os.WriteFile(filepath.Join(r.repo, "repos"), []byte(origin+" (layer)\n"), 0o644)
+	r.git(r.repo, "add", "repos")
+	r.git(r.repo, "commit", "-q", "-m", "layer")
+	r.git(r.repo, "push", "-q")
+	links := filepath.Join(dir, ".config", "waybar")
+	os.MkdirAll(links, 0o755)
+	r.s.Config = filepath.Join(links, "config.jsonc")
+	os.Symlink(r.target, r.s.Config)
+	r.m = New(r.s, time.Now())
+	r.m.load()
+	return r, layer, filepath.Join(r.repo, "home", ".config", "waybar", "config.jsonc")
+}
+
+func (r *repoBar) press(keys ...string) {
+	for _, k := range keys {
+		run(r.m, press(r.m, k))
+	}
+}
+
+func (r *repoBar) linked() string {
+	l, _ := os.Readlink(r.s.Config)
+	return l
+}
+
+func TestSaveFromLayer(t *testing.T) {
+	r, layer, own := layerBar(t)
+	r.press("w", "s")
+	if r.linked() != own || r.m.ask != askCommit || !strings.Contains(r.m.status, "now in jos-home") {
+		t.Fatal(r.linked(), r.m.status)
+	}
+	saved, _ := os.ReadFile(own)
+	clean := func() {
+		t.Helper()
+		if st := r.git(layer, "status", "--porcelain"); st != "" || r.file() != user {
+			t.Errorf("layer touched: %q", st)
+		}
+	}
+	clean()
+	sameAfterSync := func() {
+		t.Helper()
+		dir := filepath.Dir(r.repo)
+		s := &sync.Syncer{Home: dir, Data: r.repo, State: filepath.Join(dir, "state"), Share: dir, Out: io.Discard, Now: time.Now,
+			InstallAUR: func(names []string) ([]update.Held, error) { t.Fatal("installs", names); return nil, nil }}
+		if err := s.Sync(""); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(r.s.Config); r.linked() != own || string(b) != string(saved) {
+			t.Error("sync lost the layout", r.linked())
+		}
+		clean()
+	}
+	r.press("n")
+	sameAfterSync()
+	r.git(r.repo, "add", own)
+	r.git(r.repo, "commit", "-q", "-m", "own")
+	sameAfterSync()
+}
+
+func TestCommitFromLayer(t *testing.T) {
+	r, _, _ := layerBar(t)
+	r.press("w", "s", "y")
+	if got := r.git(r.repo, "show", "--name-only", "--format=%s", "HEAD"); got != "Bar: change layout\n\nhome/.config/waybar/config.jsonc" {
+		t.Error(got, r.m.status)
+	}
+}
+
+func TestLayerBarFails(t *testing.T) {
+	r, layer, own := layerBar(t)
+	r.running = false
+	r.press("w", "s")
+	if _, err := os.Lstat(own); !r.m.isErr || r.m.ask != askNone || r.linked() != r.target || !os.IsNotExist(err) {
+		t.Error(r.m.status, r.linked(), err)
+	}
+	if r.file() != user || r.git(layer, "status", "--porcelain") != "" {
+		t.Error("layer touched")
+	}
+}
+
+func TestLayerOwnFileThere(t *testing.T) {
+	r, _, own := layerBar(t)
+	os.MkdirAll(filepath.Dir(own), 0o755)
+	os.WriteFile(own, []byte("mine"), 0o644)
+	r.press("w", "s")
+	if b, _ := os.ReadFile(own); !r.m.isErr || !strings.Contains(r.m.status, "already has") ||
+		string(b) != "mine" || r.linked() != r.target || r.file() != user {
+		t.Error(r.m.status)
+	}
+}
+
+// hang makes the remote an ssh that never answers and returns a check that no
+// child of it is left.
+func (r *repoBar) hang() (started func(), gone func()) {
+	r.t.Helper()
+	dir := r.t.TempDir()
+	ssh, pidFile := filepath.Join(dir, "ssh"), filepath.Join(dir, "pid")
+	os.WriteFile(ssh, []byte("#!/bin/sh\nsleep 60 &\necho $! > "+pidFile+"\nwait\n"), 0o755)
+	r.t.Setenv("GIT_SSH_COMMAND", ssh)
+	r.t.Setenv("GIT_SSH_VARIANT", "simple")
+	r.git(r.repo, "remote", "set-url", "origin", "ssh://nowhere.invalid/repo")
+	pid := func() int {
+		b, _ := os.ReadFile(pidFile)
+		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		return n
+	}
+	wait := func(what string, ok func() bool) {
+		r.t.Helper()
+		for range 300 {
+			if ok() {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		r.t.Fatal(what)
+	}
+	return func() { r.t.Helper(); wait("no pull", func() bool { return pid() > 0 }) },
+		func() {
+			r.t.Helper()
+			wait("ssh child left behind", func() bool {
+				st, err := os.ReadFile("/proc/" + strconv.Itoa(pid()) + "/stat")
+				return errors.Is(syscall.Kill(pid(), 0), syscall.ESRCH) || err == nil && strings.Contains(string(st), ") Z ")
+			})
+		}
+}
+
+func TestQuitDuringPull(t *testing.T) {
+	for _, key := range []string{"q", "esc", "ctrl+c"} {
+		r := newRepoBar(t)
+		started, gone := r.hang()
+		press(r.m, "w")
+		work := press(r.m, "s")().(tea.BatchMsg)[1]
+		done := make(chan tea.Msg)
+		go func() { done <- work() }()
+		started()
+		if !strings.Contains(r.m.Render(72, 22), "cancel") {
+			t.Error("no help for cancelling")
+		}
+		t0 := time.Now()
+		if press(r.m, key) != nil {
+			t.Fatal("quit before git stopped")
+		}
+		_, cmd := r.m.Update(<-done)
+		if cmd == nil || cmd() != (tea.QuitMsg{}) || time.Since(t0) > 4*time.Second {
+			t.Error(key, "did not quit", time.Since(t0))
+		}
+		gone()
+		if r.file() != user {
+			t.Error(key, "saved")
+		}
+	}
+}
+
+func TestQuitAsPullEnds(t *testing.T) {
+	r := newRepoBar(t)
+	press(r.m, "w")
+	work := press(r.m, "s")().(tea.BatchMsg)[1]
+	press(r.m, "q")
+	if msg := work().(savedMsg); !msg.quit || r.file() != user {
+		t.Error("saved after quitting")
+	}
+}
+
+func TestPullTooSlow(t *testing.T) {
+	r := newRepoBar(t)
+	_, gone := r.hang()
+	r.s.PullLimit = 300 * time.Millisecond
+	r.press("w", "s")
+	if r.file() == user || r.m.ask != askCommit || !strings.Contains(r.m.status, "no answer in 300ms") {
+		t.Error(r.m.status)
+	}
+	gone()
+}
+
+func TestKeysIgnoredWhileWriting(t *testing.T) {
+	r := newRepoBar(t)
+	tried := false
+	r.s.Restart = func() error {
+		tried = true
+		for _, k := range []string{"q", "esc", "ctrl+c"} {
+			if press(r.m, k) != nil {
+				t.Error(k, "not ignored")
+			}
+		}
+		if strings.Contains(r.m.Render(72, 22), "cancel") {
+			t.Error("offers to cancel")
+		}
+		return nil
+	}
+	r.press("w", "s")
+	if !tried || r.file() == user || r.m.ask != askCommit {
 		t.Error(r.m.status)
 	}
 }

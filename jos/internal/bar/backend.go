@@ -2,6 +2,7 @@ package bar
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +18,7 @@ type Files struct {
 	Config, Default         []byte
 	ConfigPath, DefaultPath string
 	InRepo                  bool     // the config is a file of jos-home
+	Layer                   bool     // of a shared layer in it
 	Seen                    []string // icons there were last time
 	HaveSeen                bool     // false on the first run
 }
@@ -25,12 +27,13 @@ type Files struct {
 type Backend interface {
 	Load() (Files, error)
 	// Save writes the user config and restarts the bar. If the bar does not
-	// come up, the old file is put back.
+	// come up, the old file is put back. A config of a layer is not written to:
+	// the new one goes into jos-home and the link there.
 	Save(config []byte) error
 	// Remember records the icons there are now.
 	Remember(ids []string) error
 	// Pull, Changed and Commit are for a config in jos-home (Files.InRepo).
-	Pull() string
+	Pull(context.Context) string
 	Changed() (bool, error)
 	Commit(msg string) error
 }
@@ -43,6 +46,7 @@ type Sys struct {
 	Restart         func() error
 	Running         func() bool
 	Wait            time.Duration // between restart and check
+	PullLimit       time.Duration // 0: pullLimit
 }
 
 // NewSys returns the backend for this user.
@@ -93,7 +97,8 @@ func (s *Sys) Load() (f Files, err error) {
 	if f.Config, err = optional(s.Config); err != nil {
 		return f, err
 	}
-	_, _, f.InRepo = s.resolve()
+	_, rel, ok := s.resolve()
+	f.InRepo, f.Layer = ok, ok && isLayer(rel)
 	if b, err := os.ReadFile(s.seenFile()); err == nil {
 		f.Seen, f.HaveSeen = strings.Fields(string(b)), true
 	}
@@ -146,6 +151,46 @@ func writeFile(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// relink points the link at to, in one step.
+func relink(link, to string) error {
+	tmp := filepath.Join(filepath.Dir(link), ".jos-bar-link")
+	os.Remove(tmp)
+	if err := os.Symlink(to, tmp); err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	return os.Rename(tmp, link)
+}
+
+// fromLayer returns how to save a config that is linked from a layer: a new
+// file of jos-home, linked as `jos sync` does, which wins over the layer.
+func (s *Sys) fromLayer() (write func([]byte) error, restore func() error, err error) {
+	layer, err := os.Readlink(s.Config)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s comes from a layer through a linked folder: not saved", s.Config)
+	}
+	own := filepath.Join(s.Repo, "home", ".config", "waybar", "config.jsonc")
+	if _, err := os.Lstat(own); !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("jos-home already has %s, not linked: not saved. Run jos sync to use it, or remove it.", own)
+	}
+	write = func(config []byte) error {
+		if err := writeFile(own, config); err != nil {
+			return err
+		}
+		return relink(s.Config, own)
+	}
+	restore = func() error {
+		err := relink(s.Config, layer)
+		if err == nil {
+			if err = os.Remove(own); errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
+		}
+		return err
+	}
+	return write, restore, nil
+}
+
 // Save backs up, writes, restarts the bar and checks it.
 func (s *Sys) Save(config []byte) error {
 	old, err := optional(s.Config)
@@ -167,7 +212,13 @@ func (s *Sys) Save(config []byte) error {
 		}
 		return nil
 	}
-	if err := writeFile(s.Config, config); err != nil {
+	write := func(config []byte) error { return writeFile(s.Config, config) }
+	if _, rel, ok := s.resolve(); ok && isLayer(rel) {
+		if write, restore, err = s.fromLayer(); err != nil {
+			return err
+		}
+	}
+	if err := write(config); err != nil {
 		return errors.Join(err, restore())
 	}
 	err = s.Restart()

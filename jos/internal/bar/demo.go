@@ -1,5 +1,7 @@
 package bar
 
+import "context"
+
 const demoDefault = `// made-up default bar
 {
   "expand-left": true,
@@ -61,7 +63,7 @@ func (d *Demo) Save(config []byte) error {
 func (d *Demo) Remember([]string) error { return nil }
 
 // Pull, Changed and Commit are not used: the demo has no repo.
-func (d *Demo) Pull() string { return "" }
+func (d *Demo) Pull(context.Context) string { return "" }
 
 // Changed reports no change.
 func (d *Demo) Changed() (bool, error) { return false, nil }
