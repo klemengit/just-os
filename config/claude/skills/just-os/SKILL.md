@@ -84,6 +84,19 @@ edit of a file that is not a jos-home symlink. If unsure, ask in one line.
 add` the files and commit, ask the user before `git push`, then `jos sync`. Never write secrets (SSH
 keys, tokens) into the repo. `jos sync` skips the pull when the checkout has uncommitted changes.
 
+## Bar modules: one style for all
+
+A new waybar module (custom or user) looks and acts like the default ones:
+
+- **Icon only**, one JetBrainsMono Nerd Font glyph; no text or counts in the bar. Numbers and details go in
+  the `tooltip`. The script prints JSON (`"return-type": "json"`: `text`, `tooltip`, `class`).
+- **State by colour**, through `class` and the bar palette: idle/off `#565f89`, normal `#c0caf5` (no rule),
+  on/good `#9ece6a`, attention `#e0af68`, error `#f7768e`. One rule per class, `#custom-NAME { padding: 0 10px; }`.
+- **Click opens the module's TUI** with `jos-popup CMD` (the same click again closes it).
+- **Refresh:** `interval` for polling (minutes, not seconds) and a `signal` so the tool can refresh it at once
+  (`pkill -RTMIN+N -x waybar`). Taken: 9 nightlight, 10 recording, 11 idle, 12 drives, 13 nosleep, 14 updates (see
+  `"signal"` in `/usr/share/just-os/waybar/config.jsonc`), 20 jd (todo tasks). Pick a free number.
+
 ## jos commands
 
 | Command | What | Key (Super = logo key) |
