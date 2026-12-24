@@ -94,6 +94,17 @@ func TestLinkFile(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(home, ".bashrc")); string(b) != "stub" {
 		t.Error("stub changed")
 	}
+	// the bar files are the user's: a repo may hold them, in place of the stub
+	for _, rel := range []string{".config/waybar/config.jsonc", ".config/waybar/style.css"} {
+		os.MkdirAll(filepath.Join(home, ".config/waybar"), 0o755)
+		write(t, filepath.Join(home, rel), "stub")
+		if r, _ := LinkFile(home, rel, src, repo, false, "d"); r != LinkBackup {
+			t.Fatalf("%s: got %s", rel, r)
+		}
+		if cur, _ := os.Readlink(filepath.Join(home, rel)); cur != src {
+			t.Errorf("%s -> %q", rel, cur)
+		}
+	}
 	// dry run changes nothing
 	write(t, filepath.Join(home, "d.txt"), "keep")
 	if r, _ := LinkFile(home, "d.txt", src, repo, true, "d"); r != LinkBackup {
