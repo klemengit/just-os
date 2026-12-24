@@ -105,7 +105,7 @@
     "return-type": "json",
     "interval": 3600,
     "signal": 14,
-    "on-click": "jos-popup jos update --wait"
+    "on-click": "jos-popup jos update --ask --wait"
   },
   // Not in the bar by default; add "custom/top" to modules-right in ~/.config/waybar/config.jsonc to show it.
   "custom/top": {

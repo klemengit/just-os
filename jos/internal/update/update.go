@@ -55,11 +55,17 @@ func ask(q string) bool {
 }
 
 // Run starts `jos update`. Flags: --dry-run (show the steps, run only the
-// checks), --news (only the news), --wait (wait for Enter at the end, for the launcher).
+// checks), --news (only the news), --wait (wait for Enter at the end, for the launcher),
+// --ask (first ask whether to update at all, for the bar icon).
 func Run(args []string, _ time.Time) int {
 	dry := slices.Contains(args, "--dry-run")
 	newsOnly := slices.Contains(args, "--news")
-	code := update(dry, newsOnly)
+	code := 0
+	if !slices.Contains(args, "--ask") || ask("Update the system now?") {
+		code = update(dry, newsOnly)
+	} else if slices.Contains(args, "--wait") {
+		return 0 // declined: close at once
+	}
 	if slices.Contains(args, "--wait") {
 		fmt.Print("\n" + muted("Press Enter to close."))
 		bufio.NewReader(os.Stdin).ReadString('\n')
