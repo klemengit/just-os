@@ -471,8 +471,9 @@ hl.window_rule({
     float = true,
 })
 
--- just-os popups: TUIs opened from the bar float, centred, fixed size
-hl.window_rule({ name = "jos-popup", match = { class = "^jos-popup$" }, float = true, center = true, size = "760 480" })
+-- just-os popups: TUIs opened from the bar float, centred, fixed size. They only fade in:
+-- the zoom overshoots and the box visibly moves
+hl.window_rule({ name = "jos-popup", match = { class = "^jos-popup$" }, float = true, center = true, size = "760 480", animation = "popin 100%" })
 
 -- VPN sign-in (gpconnect): in front of the VPN popup that opened it, not in the grid behind it
 hl.window_rule({ name = "vpn-login", match = { initial_title = "^GlobalProtect login$" }, float = true, center = true, size = "620 780" })
