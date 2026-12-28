@@ -78,7 +78,7 @@ awk -F'\t' -v binds="$tmp.binds" -v actions="$tmp.actions" '
 
 sel=$(awk -F'\t' '{ if ($2 != "") printf "%s\001icon\002%s\n", $1, $2; else print $1 }' "$tmp.list" |
     tr '\001\002' '\000\037' |
-    fuzzel --dmenu --prompt '󰍉  ' --lines 12 --width 50) || exit 0
+    jos-fuzzel --dmenu --prompt '󰍉  ' --lines 12 --width 50) || exit 0
 [ -n "$sel" ] || exit 0
 
 cmd=$(awk -F'\t' -v s="$sel" '$1 == s { print $4; exit }' "$tmp.list")

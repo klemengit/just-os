@@ -94,11 +94,11 @@ pick() {
     items=$(list)
     [ -n "$items" ] || { notify-send -a jos-memory -u normal "Nothing large to close"; exit 0; }
     i=$(printf '%s\n' "$items" | awk -F'\t' '{ printf "%5.1f GB  %s%s%s\n", $1 / 1024, $4, $5, ($2 == "service" ? ", background" : "") }' |
-        fuzzel --dmenu --index --prompt 'Close  ' --width 70 --lines "$(printf '%s\n' "$items" | wc -l)") || exit 0
+        jos-fuzzel --dmenu --index --prompt 'Close  ' --width 70 --lines "$(printf '%s\n' "$items" | wc -l)") || exit 0
     case $i in '' | *[!0-9]*) exit 0 ;; esac
     line=$(printf '%s\n' "$items" | sed -n "$((i + 1))p")
     kind=$(printf '%s' "$line" | cut -f2) id=$(printf '%s' "$line" | cut -f3) name=$(printf '%s' "$line" | cut -f4)
-    [ "$(printf 'No\nYes\n' | fuzzel --dmenu --prompt "Close $name?  " --lines 2 --width 50)" = Yes ] || exit 0
+    [ "$(printf 'No\nYes\n' | jos-fuzzel --dmenu --prompt "Close $name?  " --lines 2 --width 50)" = Yes ] || exit 0
     close "$kind" "$id" "$name"
 }
 

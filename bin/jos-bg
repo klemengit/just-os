@@ -56,7 +56,7 @@ next)
             n=${f##*/}; n=${n%.*}
             [ "$f" = "$cur" ] && mark='● ' || mark='  '
             printf '%s\0icon\037%s\n' "$mark$n" "$(thumb "$f")"
-        done | fuzzel --dmenu --index --prompt '󰸉  ' --lines 8 --width 40) || exit 0
+        done | jos-fuzzel --dmenu --index --prompt '󰸉  ' --lines 8 --width 40) || exit 0
     [ -n "$i" ] || exit 0
     set_bg "$(printf '%s\n' "$files" | sed -n "$((i + 1))p")" ;;
 *)
