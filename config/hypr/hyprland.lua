@@ -543,19 +543,25 @@ hl.layer_rule({ match = { namespace = "^omasnap$" }, no_anim = true })
 ---- USER CONFIG ----
 ---------------------
 
--- Loaded last, so it wins. An error in it is reported; everything above stays active.
+-- Loaded last, so they win: user.lua, then user-dark.lua or user-light.lua (the theme's
+-- hypr.lua sets jos_theme_mode; no theme yet means dark). An error in one is reported;
+-- everything else stays active.
 do
-  local user = os.getenv("HOME") .. "/.config/hypr/user.lua"
-  local f = io.open(user)
-  if f then
-    f:close()
-    local ok, err = pcall(dofile, user)
-    if not ok then
-      -- Delay: at login the notification daemon is not up yet when the config loads.
-      local msg = "user.lua: " .. tostring(err):gsub("'", "")
-      hl.timer(function()
-        hl.exec_cmd("notify-send -u critical 'just-os: error in your Hyprland config' '" .. msg .. "'")
-      end, { timeout = 2000, type = "oneshot" })
+  local function load_user(name)
+    local path = os.getenv("HOME") .. "/.config/hypr/" .. name
+    local f = io.open(path)
+    if f then
+      f:close()
+      local ok, err = pcall(dofile, path)
+      if not ok then
+        -- Delay: at login the notification daemon is not up yet when the config loads.
+        local msg = name .. ": " .. tostring(err):gsub("'", "")
+        hl.timer(function()
+          hl.exec_cmd("notify-send -u critical 'just-os: error in your Hyprland config' '" .. msg .. "'")
+        end, { timeout = 2000, type = "oneshot" })
+      end
     end
   end
+  load_user("user.lua")
+  load_user("user-" .. (jos_theme_mode or "dark") .. ".lua")
 end

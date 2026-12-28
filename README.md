@@ -105,6 +105,8 @@ defaults live in `/usr/share/just-os`, and updates may replace them. Your file
 (for example `~/.config/hypr/user.lua` or `~/.config/bash/user.sh`) is loaded
 last, and no update ever writes to it. Your top-level files (`~/.bashrc`,
 `~/.config/hypr/hyprland.lua`) contain only the line that loads the defaults.
+Hyprland settings for one theme only go in `~/.config/hypr/user-dark.lua` or
+`user-light.lua`, loaded after `user.lua`.
 
 ## Daily use
 
