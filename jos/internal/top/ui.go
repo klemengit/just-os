@@ -212,6 +212,20 @@ func size(b uint64) string {
 	return fmt.Sprintf("%.1f GB", float64(b)/(1<<30))
 }
 
+// ramText is the used and total RAM of the memory heading; only the total if
+// the used value is unknown.
+func ramText(m Mem) string {
+	if m.Used == 0 {
+		return size(m.Total)
+	}
+	// "7.1/30.7 GB", but "900 MB/30.7 GB"
+	used := size(m.Used)
+	if strings.HasSuffix(size(m.Total), " GB") {
+		used = strings.TrimSuffix(used, " GB")
+	}
+	return used + "/" + size(m.Total)
+}
+
 type memRow struct {
 	label string
 	bytes uint64
@@ -446,7 +460,7 @@ func (m *Model) Render(w, h int) string {
 		me := m.st.Mem
 		compact := h < 32
 		lines = append(lines, m.cpuLines(iw)...)
-		lines = append(lines, "", style.Rule("memory", size(me.Total), iw), stack(me, iw))
+		lines = append(lines, "", style.Rule("memory", ramText(me), iw), stack(me, iw))
 		lines = append(lines, memLines(me, iw, compact)...)
 		swap := text("swap used ", style.Muted) + text(size(me.SwapUsed), style.Fg) +
 			text(" of "+size(me.SwapTotal), style.Muted)

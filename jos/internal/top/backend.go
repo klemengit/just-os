@@ -5,6 +5,7 @@ package top
 // Mem is the RAM breakdown, all in bytes.
 type Mem struct {
 	Total    uint64
+	Used     uint64 // MemTotal - MemAvailable, as free counts it; 0 if unknown
 	Programs uint64 // AnonPages
 	RAMFiles uint64 // Shmem: files in RAM folders and memory shared by programs
 	Zswap    uint64 // compressed swap held in RAM (zswap pool and zram)

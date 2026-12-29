@@ -30,7 +30,7 @@ func (d *Demo) Snapshot() (State, error) {
 		Temps:  []Temp{{"CPU", 54}, {"SSD", 41}, {"Wi-Fi", 45}, {"board", 38}},
 		Intel:  &Intel{Act: 450, Max: 1150},
 		Nvidia: &Nvidia{Asleep: true},
-		Mem: Mem{Total: 16 * gb, Programs: 6600 * mb, RAMFiles: 900 * mb, Zswap: 700 * mb, Kernel: 950 * mb,
+		Mem: Mem{Total: 16 * gb, Used: 9450 * mb, Programs: 6600 * mb, RAMFiles: 900 * mb, Zswap: 700 * mb, Kernel: 950 * mb,
 			Cache: 4200 * mb, Other: 300 * mb, Free: 2734 * mb, SwapTotal: 8 * gb, SwapUsed: 2300 * mb, Tmp: 1100 * mb},
 		Programs: progs,
 	}, nil
