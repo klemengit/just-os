@@ -9,7 +9,7 @@
 pick() {
     items=$(cat)
     n=$(printf '%s\n' "$items" | wc -l)
-    printf '%s\n' "$items" | fuzzel --dmenu --prompt "$1  " --lines "$n" --width 30 || exit 0
+    printf '%s\n' "$items" | jos-fuzzel --dmenu --prompt "$1  " --lines "$n" --width 30 || exit 0
 }
 
 # Entries come from the actions file (jos-actions): one top-level entry per
@@ -34,7 +34,7 @@ menu_top() {
     choice=$({ printf '%s\n' "󰀻  Apps"
                for c in $cats; do printf '%s  %s\n' "$(cat_icon "$c")" "$c"; done; } | pick Menu)
     case $choice in
-        *Apps) exec fuzzel ;;
+        *Apps) exec jos-fuzzel ;;
         '') exit 0 ;;
     esac
     menu_category "${choice#*  }"
@@ -49,7 +49,7 @@ menu_category() {
 
 # confirm QUESTION: succeed only when the user picks Yes (No is the default).
 confirm() {
-    [ "$(printf 'No\nYes\n' | fuzzel --dmenu --prompt "$1?  " --lines 2 --width 30)" = Yes ]
+    [ "$(printf 'No\nYes\n' | jos-fuzzel --dmenu --prompt "$1?  " --lines 2 --width 30)" = Yes ]
 }
 
 # job NAME: runs inside the popup terminal, waits for Enter at the end.

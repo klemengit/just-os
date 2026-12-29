@@ -115,5 +115,5 @@ raw | awk -F'\t' -v actions="$tmp" '
         else if (d ~ /^hyprctl dispatch .*toggle_special\(/) { match(d, /toggle_special\("[a-z]+/); label = "Toggle " substr(d, RSTART + 16, RLENGTH - 16) " scratchpad" }
         else label = d
         printf "%-26s %s\n", $2, label
-    }' | fuzzel --dmenu --prompt '󰌌  ' --lines 16 --width 60 >/dev/null
+    }' | jos-fuzzel --dmenu --prompt '󰌌  ' --lines 16 --width 60 >/dev/null
 exit 0

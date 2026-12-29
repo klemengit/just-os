@@ -47,7 +47,7 @@ menu=$(for k in $kinds; do
     t=$(types "$k" | head -n 1); [ "$k" = Browser ] && t=x-scheme-handler/https
     printf '%-10s %s\n' "$k" "$(current "$k" "$t")"
 done)
-sel=$(printf '%s\n' "$menu" | fuzzel --dmenu --prompt 'Default app for  ' --width 40 --lines 8) || exit 0
+sel=$(printf '%s\n' "$menu" | jos-fuzzel --dmenu --prompt 'Default app for  ' --width 40 --lines 8) || exit 0
 kind=${sel%% *}
 [ -n "$kind" ] || exit 0
 
@@ -59,7 +59,7 @@ if [ -z "$list" ]; then
 fi
 now=$(current "$kind" "$t")
 i=$(printf '%s\n' "$list" | cut -f2 | awk -v n="$now" '{print ($0 == n ? "* " : "  ") $0}' |
-    fuzzel --dmenu --index --prompt "$kind  " --width 40 --lines 10) || exit 0
+    jos-fuzzel --dmenu --index --prompt "$kind  " --width 40 --lines 10) || exit 0
 [ -n "$i" ] || exit 0
 id=$(printf '%s\n' "$list" | sed -n "$((i + 1))p" | cut -f1)
 [ -n "$id" ] || exit 0

@@ -1,0 +1,5 @@
+#!/bin/sh
+# jos-fuzzel: fuzzel on the focused Hyprland monitor; same arguments, stdin and exit code.
+# Without --output fuzzel draws its first frame at a guessed scale, then resizes (the box jumps).
+mon=$(hyprctl monitors -j 2>/dev/null | jq -r '[.[] | select(.focused)][0].name // empty' 2>/dev/null)
+exec fuzzel ${mon:+--output "$mon"} "$@"
