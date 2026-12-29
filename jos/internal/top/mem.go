@@ -29,6 +29,9 @@ func parseMeminfo(text string, zram uint64) Mem {
 		SwapTotal: kb["SwapTotal"],
 		SwapUsed:  sub(kb["SwapTotal"], kb["SwapFree"]),
 	}
+	if avail, ok := kb["MemAvailable"]; ok {
+		m.Used = sub(m.Total, avail)
+	}
 	// Cached includes Shmem; the reclaimable part of Slab is counted as kernel.
 	m.Cache = sub(kb["Cached"]+kb["Buffers"], kb["Shmem"])
 	m.Other = sub(m.Total, m.Programs+m.RAMFiles+m.Zswap+m.Kernel+m.Cache+m.Free)

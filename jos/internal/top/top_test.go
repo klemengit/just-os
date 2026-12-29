@@ -34,6 +34,26 @@ HugePages_Total:    0
 	}
 }
 
+func TestRAMUsed(t *testing.T) {
+	m := parseMeminfo("MemTotal: 10000 kB\nMemAvailable: 4000 kB\n", 0)
+	if m.Used != 6000*1024 {
+		t.Errorf("used %d", m.Used)
+	}
+	if m := parseMeminfo("MemTotal: 10000 kB\n", 0); m.Used != 0 {
+		t.Errorf("used without MemAvailable: %d", m.Used)
+	}
+	const mb, total = 1 << 20, 31437 << 20
+	for used, want := range map[uint64]string{
+		7270 * mb: "7.1/30.7 GB",
+		900 * mb:  "900 MB/30.7 GB",
+		0:         "30.7 GB",
+	} {
+		if got := ramText(Mem{Total: total, Used: used}); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestParseStatus(t *testing.T) {
 	p, uid := parseStatus("Name:\tWeb Content\nPPid:\t7\nUid:\t1000\t1000\t1000\t1000\nRssAnon:\t 10 kB\nVmSwap:\t 5 kB\n")
 	if p.Name != "Web" || p.PPID != 7 || uid != 1000 || p.Bytes != 15*1024 {
