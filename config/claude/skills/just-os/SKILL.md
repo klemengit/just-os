@@ -34,7 +34,7 @@ file, loaded last, so it wins. No update writes the user's file.
 
 | Config | Top-level file (import only) | Where the user's own settings go |
 |---|---|---|
-| Hyprland | `~/.config/hypr/hyprland.lua` (`dofile` of the default) | `~/.config/hypr/user.lua` |
+| Hyprland | `~/.config/hypr/hyprland.lua` (`dofile` of the default) | `~/.config/hypr/user.lua`, then `user-dark.lua` or `user-light.lua` (per theme) |
 | bash | `~/.bashrc`, `~/.bash_profile` | `~/.config/bash/user.sh` |
 | Idle (hypridle) | `~/.config/hypr/hypridle.conf` (`source` line) | below the `source` line, same file |
 | Lock screen | `~/.config/hypr/hyprlock.conf` (`source` line) | below the `source` line |
@@ -50,7 +50,7 @@ file, loaded last, so it wins. No update writes the user's file.
   "Bar icons".
 - `jos display` writes the monitor layout to `~/.config/hypr/monitor-layout.lua` (state, never replaced).
   Do not hand-edit it; use `jos display` (Super Ctrl D).
-- An error in `user.lua` is reported by a notification and the defaults stay active.
+- An error in `user.lua`, `user-dark.lua` or `user-light.lua` is reported by a notification and the defaults stay active.
 - Defaults to read before overriding: `/usr/share/just-os/hypr/hyprland.lua`, `hypr/jos-binds.lua`,
   `hypr/monitors.lua`, `hypr/hypridle.conf`, `foot/foot.ini`, `waybar/config.jsonc`, `bash/*`.
 - If a user file is a symlink into `~/.local/share/jos-home/home/...`, it belongs to jos-home (next

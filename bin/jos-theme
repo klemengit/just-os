@@ -27,7 +27,8 @@ pkill -$sig -x foot
 # Bar: SIGUSR2 reloads config (the "light" class) and style
 pkill -USR2 -x waybar
 makoctl reload 2>/dev/null # notification colours
-hyprctl eval "dofile('$link/hypr.lua')" >/dev/null 2>&1
+# Borders: a reload loads the theme's colours first and user.lua last, so the user's win
+hyprctl reload >/dev/null 2>&1
 # GTK apps and browsers (through xdg-desktop-portal)
 if [ $new = light ]; then scheme=prefer-light gtk=Adwaita; else scheme=prefer-dark gtk=Adwaita-dark; fi
 gsettings set org.gnome.desktop.interface color-scheme $scheme
